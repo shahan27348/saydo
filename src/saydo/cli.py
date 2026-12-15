@@ -5,6 +5,9 @@
     saydo listen --model ollama:qwen2.5vl              speak instead of typing
     saydo demo                                          offline, no key
     saydo check                                         what works on this machine
+    saydo app                                           the desktop app with push to talk
+    saydo mcp                                           MCP server for other agents
+    saydo replay                                        timings of the last run
 """
 
 from __future__ import annotations
@@ -65,11 +68,16 @@ def _looker(args):
 def run_request(request: str, args) -> int:
     from saydo.agent import Agent, Journal
     from saydo.brains import make_brain
-    from saydo.hands import DryHands, LiveHands, StopSwitch
+    from saydo.hands import DryHands, GuideHands, LiveHands, StopSwitch
+    from saydo.speak import Speaker
 
     brain = make_brain(args.model)
     stop = None
-    if args.live:
+    if args.guide:
+        hands = GuideHands(_out)
+        confirm = _deny
+        _out("Guide mode: Saydo points and explains. It never clicks or types.")
+    elif args.live:
         if not args.yes:
             _out("Live mode: Saydo will move your mouse and press keys.")
             _out("Stop: press Esc twice, or slam the mouse into a screen corner.")
@@ -82,7 +90,7 @@ def run_request(request: str, args) -> int:
         stop = StopSwitch()
         if not stop.start():
             _out("(Esc-twice brake needs pynput; the corner fail-safe is still on)")
-        hands = LiveHands(stop)
+        hands = LiveHands(stop, out=_out)
         confirm = _ask
         for n in (3, 2, 1):
             _out(f"  starting in {n}...")
@@ -93,8 +101,9 @@ def run_request(request: str, args) -> int:
         _out("Dry run: nothing will be clicked or typed. Add --live to act for real.")
 
     journal = Journal(None if args.no_log else Path.home() / ".saydo" / "runs")
+    speaker = Speaker(args.speak)
     agent = Agent(brain, hands, _looker(args), confirm, out=_out, max_rounds=args.rounds,
-                  journal=journal, use_quick=not args.no_quick)
+                  journal=journal, use_quick=not args.no_quick, say=speaker.say)
     _out(f'Saydo {__version__} - "{request}" with {brain.name}')
     try:
         result = agent.run(request)
@@ -136,6 +145,40 @@ def cmd_check(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_replay(args) -> int:
+    import json
+
+    from saydo.config import HOME
+
+    if args.file:
+        path = Path(args.file)
+    else:
+        runs = sorted((HOME / "runs").glob("*.jsonl"))
+        if not runs:
+            _out("No runs yet. Logs are written to ~/.saydo/runs/")
+            return 1
+        path = runs[-1]
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not events:
+        _out("empty log")
+        return 1
+    t0 = events[0]["t"]
+    _out(f"{path.name}")
+    _out(f"{'time':>8}  {'event':<7} detail")
+    for e in events:
+        kind = e.get("kind", "?")
+        if kind == "start":
+            detail = f'"{e.get("request")}" with {e.get("brain")}' + ("  LIVE" if e.get("live") else "")
+        elif kind == "action":
+            detail = f'{e.get("action")}  [{e.get("verdict")}]' + (f'  {e["reason"]}' if e.get("reason") else "")
+        elif kind == "round":
+            detail = f'round {e.get("n")} took {e.get("seconds")} s'
+        else:
+            detail = ", ".join(f"{k}={v}" for k, v in e.items() if k not in ("kind", "t"))
+        _out(f"{e['t'] - t0:8.2f}  {kind:<7} {detail}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="saydo", description="Say what you want. Saydo clicks and types for you.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -147,6 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--model", "-m", default=os.environ.get("SAYDO_MODEL", "demo"),
                         help="vendor:model (default: $SAYDO_MODEL or demo)")
         sp.add_argument("--live", action="store_true", help="really move the mouse and type")
+        sp.add_argument("--guide", action="store_true", help="only point and explain, never act")
+        sp.add_argument("--speak", action="store_true", help="speak notes aloud on this computer")
         sp.add_argument("--yes", action="store_true", help="skip the live-mode start prompt")
         sp.add_argument("--rounds", type=int, default=8, help="max look-act rounds (default 8)")
         sp.add_argument("--monitor", type=int, default=1, help="which display to watch (1 = main)")
@@ -162,7 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("listen", help="speak your request")
     sp.add_argument("--seconds", type=float, default=5.0)
     sp.add_argument("--wav", help="use a WAV file instead of the microphone")
-    sp.add_argument("--stt", default="groq", choices=["groq", "openai", "local"])
+    sp.add_argument("--stt", default="groq", choices=["groq", "openai", "local", "offline"])
     sp.add_argument("--language", help="e.g. en, ur, hi, ar, fr")
     common(sp)
 
@@ -171,11 +216,20 @@ def build_parser() -> argparse.ArgumentParser:
     common(sp)
 
     sub.add_parser("check", help="see what works on this computer")
+    sub.add_parser("app", help="open the desktop app (push to talk, on-screen companion)")
+    sub.add_parser("mcp", help="run as an MCP server over stdio for other agents")
+    sp = sub.add_parser("replay", help="show what happened in a run, with timings")
+    sp.add_argument("file", nargs="?", help="a .jsonl log (default: the latest)")
     sub.add_parser("models", help="list model strings")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:  # Urdu, Hindi or emoji must never crash an old Windows console
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.cmd == "do":
@@ -202,6 +256,16 @@ def main(argv: list[str] | None = None) -> int:
         return run_request(text, args) if text else 1
     if args.cmd == "check":
         return cmd_check(args)
+    if args.cmd == "app":
+        from saydo.app import main as app_main
+
+        return app_main()
+    if args.cmd == "mcp":
+        from saydo.mcp_server import main as mcp_main
+
+        return mcp_main()
+    if args.cmd == "replay":
+        return cmd_replay(args)
     if args.cmd == "models":
         _out(MODEL_EXAMPLES)
         return 0

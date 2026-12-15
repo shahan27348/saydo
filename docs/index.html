@@ -79,7 +79,7 @@
     <div class="hero-copy">
       <p class="kicker">Open-source · MIT · Windows / macOS / Linux</p>
       <h1>Say it.<br><em>Done.</em></h1>
-      <p class="lede">Saydo is the free, open-source <strong>OpenAI Skydive alternative</strong>. Tell it what you want in plain words or with your voice. It looks at your screen, then clicks, types and scrolls for you, using the AI model <em>you</em> choose.</p>
+      <p class="lede">Saydo is the free, open-source <strong>OpenAI Skydive alternative</strong>. Hold a key, say what you want, let go. It looks at your screen, then clicks, types and scrolls for you, using the AI model <em>you</em> choose.</p>
       <div class="cta">
         <a class="btn primary" href="#install">Install in 30 seconds</a>
         <a class="btn ghost" href="https://github.com/shahan27348/saydo">Star on GitHub</a>
@@ -138,12 +138,15 @@ done: 9 actions</pre></noscript>
   <section class="features">
     <h2 class="section-title"><span>03</span>Why people pick Saydo</h2>
     <div class="cards">
+      <article><h3>Push to talk</h3><p>A small desktop app. Hold <code>Ctrl+Space</code>, say it, let go. Or just type into the panel.</p></article>
+      <article><h3>On-screen companion</h3><p>A lime ring lands on the exact spot before every click, so you always see where Saydo is going.</p></article>
+      <article><h3>Dry run · Drive · Guide</h3><p>Preview the plan, let it act, or have it point at each step while you click yourself.</p></article>
       <article><h3>Any model</h3><p>One string switches brains: <code>openai:gpt-4.1-mini</code>, <code>anthropic:claude-sonnet-4-5</code>, <code>ollama:qwen2.5vl</code>. No vendor lock-in.</p></article>
-      <article><h3>Free &amp; private</h3><p>Pair it with a local model and nothing leaves your computer. No account, no telemetry.</p></article>
-      <article><h3>Cross-platform</h3><p>Windows, macOS and Linux, with multi-monitor and HiDPI coordinate mapping built in.</p></article>
-      <article><h3>Voice in</h3><p>Talk to it. Use Groq or OpenAI Whisper, or a Whisper server on your own machine.</p></article>
-      <article><h3>Instant commands</h3><p>"scroll down", "press ctrl+s", "open notepad" run immediately, with no model and no network.</p></article>
-      <article><h3>Readable code</h3><p>About 1,200 lines of Python, split by job. Read everything that touches your mouse in one sitting.</p></article>
+      <article><h3>Free &amp; private</h3><p>Use a local model and offline speech-to-text, and nothing leaves your computer. No account, no telemetry.</p></article>
+      <article><h3>Windows + Mac + Linux</h3><p>One app, one code base. Installer for Windows, an app for macOS, and a tarball for Linux.</p></article>
+      <article><h3>Talks back</h3><p>Optional spoken replies in your system voice, with no key and no network. Esc cuts it off.</p></article>
+      <article><h3>MCP server</h3><p><code>saydo mcp</code> lets Claude Code, Cursor and other agents see your screen and act through the same guard.</p></article>
+      <article><h3>Instant commands</h3><p>"scroll down", "new tab", "open notepad" and "again" run immediately, with no model and no network.</p></article>
     </div>
   </section>
 
@@ -162,11 +165,17 @@ done: 9 actions</pre></noscript>
 
   <section class="install" id="install">
     <h2 class="section-title"><span>05</span>Install</h2>
+    <div class="downloads">
+      <a class="btn primary" href="https://github.com/shahan27348/saydo/releases/latest">Download for Windows</a>
+      <a class="btn ghost" href="https://github.com/shahan27348/saydo/releases/latest">Download for macOS</a>
+      <a class="btn ghost" href="https://github.com/shahan27348/saydo/releases/latest">Linux</a>
+    </div>
+    <p class="note" style="margin:0 0 1.6rem">Or install from source:</p>
     <div class="install-box">
       <pre><code id="install-cmd">git clone https://github.com/shahan27348/saydo
 cd saydo
-pip install -e ".[live]"
-saydo demo</code></pre>
+pip install -e ".[all]"
+saydo app</code></pre>
       <button class="copy" data-copy="install-cmd" type="button">Copy</button>
     </div>
     <p class="note">Python 3.10+. Then try a real model: <code>saydo do "open youtube and search lofi" -m openai:gpt-4.1-mini</code>. Add <code>--live</code> when the plan looks right.</p>

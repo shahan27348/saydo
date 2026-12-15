@@ -17,34 +17,52 @@
 
 If you are looking for an **OpenAI Skydive alternative that is open source**, free, works with your own API key or a local model, and does not lock you into one vendor, Saydo is built for that.
 
+<p align="center"><img src="assets/saydo-app.png" alt="The Saydo desktop app: a small panel with Dry run, Drive and Guide modes and push to talk, and the on-screen companion ring that shows where Saydo will click." width="760"></p>
+
 ## Features
 
+- **Desktop app with push to talk.** A small always-on-top panel. Hold **Ctrl+Space**, say what you want, let go. Type into it if you prefer. One code base for Windows, macOS and Linux.
+- **On-screen companion.** A lime ring flies to the exact spot Saydo is about to click, with a short label, so you always see where it is going. On Windows it stays out of Saydo's own screenshots.
+- **Three modes.** **Dry run** shows what it would do and touches nothing. **Drive** moves the mouse and types. **Guide** never acts: it points at each spot and explains, so you learn the steps yourself.
 - **Any model, one string.** `openai:gpt-4.1-mini`, `anthropic:claude-sonnet-4-5`, `gemini:gemini-2.5-flash`, `openrouter:...`, `groq:...`, `ollama:qwen2.5vl`, `lmstudio:...`, or any OpenAI-compatible server. No vendor SDKs: each one is a small HTTP call.
-- **Free and local if you want.** Run a vision model with Ollama or LM Studio. Nothing leaves your computer.
+- **Free and local if you want.** Run a vision model with Ollama or LM Studio, and turn speech into text on your own machine (`--stt offline`). Nothing leaves your computer.
 - **Acts while the model is still writing.** The answer streams in, and each line (`click 420 310`, `type "hello"`, `key ctrl+l`) runs as soon as it is complete.
-- **Quick commands with no model.** "scroll down", "new tab", "press ctrl+s", "type hello", "open notepad" run instantly with no key and no network.
-- **Voice.** `saydo listen` records your voice and turns it into a task. Use Groq or OpenAI Whisper, or a Whisper server on your own machine. Urdu, Hindi, Arabic and many other languages are supported.
-- **Dry run by default.** Saydo shows exactly what it would click and type, mapped to real screen pixels, and touches nothing until you add `--live`.
+- **Instant commands with no model.** "scroll down", "new tab", "press ctrl+s", "type hello" and "open notepad" run immediately, with no key and no network. After a scroll, "again" or "a little more" also work.
+- **Voice in, in your language.** Use Groq or OpenAI Whisper, a Whisper server on this computer, or fully offline faster-whisper. Urdu, Hindi, Arabic, French and dozens more.
+- **Spoken replies (optional).** Saydo can read its answers aloud with your system voice, with no key and no network. Esc cuts it off.
+- **MCP server.** `saydo mcp` lets Claude Code, Cursor, Codex and other agents look at the screen and run tasks through the same guard.
 - **A guard on every action.** It always asks before anything that sends, pays, deletes or confirms. It refuses to type things that look like API keys, card numbers or destructive shell commands, and it never presses combos like Alt+F4 or Ctrl+Alt+Del.
 - **Two emergency brakes.** Press Esc twice, or push the mouse into a screen corner, and everything stops.
-- **Multi-monitor and HiDPI aware.** Screenshots are downscaled for the model, and coordinates are mapped back to the real display.
-- **A readable log.** Every run writes a JSON line per action to `~/.saydo/runs/`. Screenshots are never saved.
+- **Multi-monitor and HiDPI aware.** Screenshots are downscaled for the model, and coordinates are mapped back to real pixels.
+- **Replay with timings.** Every run writes one JSON line per action to `~/.saydo/runs/`, and `saydo replay` prints it as a timeline. Screenshots are never saved.
+- **Keys stay safe.** The app stores API keys in your system keychain (Windows Credential Manager, macOS Keychain), never in a file.
 
 ## Install
 
-You need Python 3.10 or newer.
+**Download (no Python needed).** Get the latest build from the [Releases page](https://github.com/shahan27348/saydo/releases/latest):
+
+- Windows: `Saydo-Setup-…-windows-x64.exe` (installer) or the portable zip
+- macOS (Apple silicon): `Saydo-macos-arm64.zip`, then drag Saydo to Applications. The app is not signed yet, so the first time, right-click it and choose **Open**.
+- Linux: `Saydo-linux-x86_64.tar.gz`
+
+**From source** (Python 3.10 or newer):
 
 ```bash
 git clone https://github.com/shahan27348/saydo
 cd saydo
-pip install -e ".[live]"          # add ,voice for the microphone: ".[live,voice]"
+pip install -e ".[all]"           # app, voice, speech and MCP; or just ".[live]" for the CLI
 saydo check                       # what works on this computer
 saydo demo                        # offline dry run, no key needed
+saydo app                         # open the desktop app
 ```
 
-On macOS, allow your terminal under **System Settings > Privacy & Security** in **Screen Recording** and **Accessibility**.
+On macOS, allow Saydo (or your terminal) under **System Settings > Privacy & Security** in **Screen Recording**, **Accessibility** and **Input Monitoring**.
 
 ## Usage
+
+**The app.** Open Saydo, click **Settings**, pick a model and paste its key, choose a mode, then hold **Ctrl+Space** and talk.
+
+**The command line:**
 
 ```bash
 # 1. Dry run with a real model: see the plan, nothing is clicked
@@ -54,17 +72,34 @@ saydo do "open youtube and search for lofi beats" --model openai:gpt-4.1-mini
 # 2. Looks right? Let it act
 saydo do "open youtube and search for lofi beats" --model openai:gpt-4.1-mini --live
 
+# Guide mode: it points, you click
+saydo do "how do I turn on dark mode" --model gemini:gemini-2.5-flash --guide
+
 # Free, local, private (install Ollama, then: ollama pull qwen2.5vl)
 saydo do "open settings and turn on dark mode" --model ollama:qwen2.5vl --live
 
-# Talk instead of typing
-saydo listen --model gemini:gemini-2.5-flash --stt groq --language ur --live
+# Talk instead of typing, and hear the replies
+saydo listen --model gemini:gemini-2.5-flash --stt groq --language ur --live --speak
 
 # Instant, no model at all
 saydo do "scroll down a lot" --live
+saydo do "again" --live
+
+# What happened, with timings
+saydo replay
 ```
 
 Set `SAYDO_MODEL` to skip `--model` each time. Run `saydo models` to see every model string.
+
+## Use it from other agents (MCP)
+
+Add Saydo to Claude Code, Cursor or any MCP client:
+
+```json
+{ "mcpServers": { "saydo": { "command": "saydo", "args": ["mcp"], "env": { "SAYDO_MODEL": "openai:gpt-4.1-mini" } } } }
+```
+
+Tools: `look` (a screenshot), `do_task(request, mode)` and `act(line)`. Every action passes the guard. Drive mode over MCP stays off unless you set `SAYDO_MCP_ALLOW_DRIVE=1`.
 
 ## How it works
 
@@ -77,6 +112,7 @@ flowchart LR
     M -->|each line as it arrives| G[Guard<br/>allow, ask or block]
     G --> H[Hands<br/>mouse and keyboard]
     H -->|next round| S
+    H -.->|shows where| C[On-screen companion]
     B[Esc twice or<br/>mouse to a corner] -.->|stop| H
 ```
 
@@ -85,6 +121,7 @@ The action language is small on purpose, so any model can write it:
 | Action | Example |
 | --- | --- |
 | click / double / right / move | `click 420 310` |
+| point (Guide mode) | `point 420 310 "Click Save"` |
 | drag | `drag 100 200 400 200` |
 | type | `type "hello world"` |
 | key | `key ctrl+shift+t` |
@@ -101,7 +138,9 @@ The action language is small on purpose, so any model can write it:
 | Source code | Open: read every line that touches your mouse |
 | Models | Any: OpenAI, Claude, Gemini, OpenRouter, Groq, Ollama, LM Studio |
 | Runs fully offline | Yes, with a local model |
-| Platforms | Windows, macOS, Linux |
+| Platforms | Windows, macOS, Linux: one app, one code base |
+| Desktop app | Push to talk, on-screen companion, Dry run / Drive / Guide |
+| Works with other agents | Built-in MCP server |
 | Dry run before acting | Yes, the default |
 
 ## Safety
@@ -115,7 +154,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The code is short and split by job: `screen.py` (look), `brains.py` (think), `actions.py` (the language), `guard.py` (safety), `hands.py` (act), `agent.py` (the loop), `voice.py` and `cli.py`. Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+The code is split by job: `screen.py` (look), `brains.py` (think), `actions.py` (the language), `guard.py` (safety), `hands.py` (act), `agent.py` (the loop), `app.py` (desktop app and companion), `voice.py` and `speak.py`, `mcp_server.py`, `config.py` and `cli.py`. Build installers with `python packaging/build.py`. Pushing a `v*` tag builds Windows, macOS and Linux releases in GitHub Actions. Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Website
 

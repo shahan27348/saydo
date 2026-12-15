@@ -178,3 +178,98 @@ def test_agent_quick_path_uses_no_model():
 def test_cli_demo_runs(capsys):
     assert main(["demo", "--blank", "--no-log", "open youtube"]) == 0
     assert "done" in capsys.readouterr().out
+
+
+# ---- added features --------------------------------------------------------
+
+def test_point_action_parses_with_label():
+    assert parse_line('point 100 50 "Click Save"') == Action("point", (100.0, 50.0, "Click Save"))
+    assert str(parse_line("point 3 4")) == "point 3 4"
+
+
+def test_again_and_more_repeat_last_quick():
+    first = quick.match("scroll down")
+    assert quick.match("again", first) == first
+    more = quick.match("a little more", first)
+    assert more[0] == Action("scroll", ("down", 2))
+    assert quick.match("again") is None  # nothing to repeat
+
+
+def test_guide_mode_points_and_never_acts():
+    from saydo.hands import GuideHands
+
+    shown = []
+
+    class Spy:
+        def show(self, x, y, label=""):
+            shown.append((x, y, label))
+
+        def hide(self):
+            pass
+
+    out = []
+    agent = Agent(DemoBrain(), GuideHands(out.append, Spy()), blank, confirm=lambda a, r: True,
+                  out=out.append)
+    result = agent.run("how do I search")
+    assert result.finished
+    assert shown and shown[0][2] == "Click the address bar"
+    assert not any("[dry run]" in line for line in out)
+
+
+def test_notes_are_spoken():
+    said = []
+    agent = Agent(DemoBrain(), DryHands(lambda s: None), blank, confirm=lambda a, r: True,
+                  out=lambda s: None, use_quick=False, say=said.append)
+    agent.run("anything")
+    assert said and "Demo brain" in said[0]
+
+
+def test_settings_roundtrip(tmp_path):
+    from saydo.config import Settings
+
+    path = tmp_path / "s.json"
+    s = Settings(model="ollama:qwen2.5vl", mode="guide", speak_replies=True)
+    s.save(path)
+    back = Settings.load(path)
+    assert back.model == "ollama:qwen2.5vl" and back.mode == "guide" and back.speak_replies
+    path.write_text('{"mode": "rocket", "junk": 1}')
+    assert Settings.load(path).mode == "dry"
+
+
+def test_local_stt_refuses_remote_hosts(monkeypatch):
+    from saydo.voice import is_loopback_url, transcribe
+
+    assert is_loopback_url("http://127.0.0.1:8080/v1")
+    assert is_loopback_url("http://localhost:9000")
+    assert not is_loopback_url("http://example.com/v1")
+    monkeypatch.setenv("SAYDO_STT_URL", "http://example.com/v1")
+    with pytest.raises(RuntimeError, match="only talks to this computer"):
+        transcribe(b"x", "local")
+
+
+def test_replay_reads_a_log(tmp_path, capsys):
+    from saydo.agent import Journal
+
+    j = Journal(tmp_path)
+    j.write(kind="start", request="hi", brain="demo", live=False)
+    j.write(kind="action", action="click 1 2", verdict="allow", reason="")
+    j.write(kind="end", finished=True, steps=1)
+    assert main(["replay", str(j.path)]) == 0
+    out = capsys.readouterr().out
+    assert "click 1 2" in out and '"hi" with demo' in out
+
+
+def test_mcp_server_lists_tools():
+    pytest.importorskip("mcp")
+    import asyncio
+
+    from saydo.mcp_server import build_server
+
+    server = build_server()
+    names = {t.name for t in asyncio.run(server.list_tools())}
+    assert {"look", "do_task", "act"} <= names
+
+
+def test_cli_guide_mode(capsys):
+    assert main(["do", "how do I search", "--guide", "--blank", "--no-log", "--no-quick"]) == 0
+    assert "look here" in capsys.readouterr().out

@@ -62,11 +62,24 @@ def open_app(name: str) -> list[Action]:
             Action("wait", (0.4,)), Action("key", ("enter",)), Action("done")]
 
 
-def match(request: str) -> list[Action] | None:
+_AGAIN = {"again", "do it again", "once more", "repeat", "repeat that"}
+_MORE = {"more": 1.0, "a little more": 0.4, "a bit more": 0.4, "a lot more": 2.5, "keep going": 1.0}
+
+
+def match(request: str, last: list[Action] | None = None) -> list[Action] | None:
+    """Plan a request without a model. `last` is the previous quick command, for "again"."""
     raw = clean(request)
     text = raw.lower()
     if not text:
         return None
+
+    if last and text in _AGAIN:
+        return list(last)
+    if last and text in _MORE:
+        scroll = next((a for a in last if a.verb == "scroll"), None)
+        if scroll:
+            amount = max(1, min(50, round(scroll.args[1] * _MORE[text])))
+            return [Action("scroll", (scroll.args[0], amount)), Action("done")]
 
     if text in SHORTCUTS:
         return [Action("key", (SHORTCUTS[text],)), Action("done")]

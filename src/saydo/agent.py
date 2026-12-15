@@ -63,7 +63,8 @@ def lines_of(chunks: Iterator[str]) -> Iterator[str]:
 class Agent:
     def __init__(self, brain: Brain, hands, look: Callable[[], Shot], confirm: Confirm,
                  out: Callable[[str], None] = print, max_rounds: int = 8,
-                 journal: Journal | None = None, use_quick: bool = True):
+                 journal: Journal | None = None, use_quick: bool = True,
+                 say: Callable[[str], None] | None = None):
         self.brain = brain
         self.hands = hands
         self.look = look
@@ -72,6 +73,12 @@ class Agent:
         self.max_rounds = max_rounds
         self.journal = journal or Journal(None)
         self.use_quick = use_quick
+        self.say = say or (lambda text: None)
+        self.last_quick: list[Action] | None = None
+
+    @property
+    def mode(self) -> str:
+        return getattr(self.hands, "mode", "dry")
 
     def _do(self, action: Action, shot: Shot, guard: Guard, result: Result) -> bool:
         """Run one action. Returns True when the task is done."""
@@ -80,6 +87,7 @@ class Agent:
         if action.verb == "note":
             result.notes.append(action.args[0])
             self.out(f"  saydo: {action.args[0]}")
+            self.say(action.args[0])
             return False
         verdict = guard.check(action)
         self.journal.write(kind="action", action=str(action), verdict=verdict.decision,
@@ -104,9 +112,10 @@ class Agent:
         self.journal.write(kind="start", request=request, brain=self.brain.name,
                            live=getattr(self.hands, "live", False))
         try:
-            if self.use_quick:
-                planned = quick.match(request)
+            if self.use_quick and self.mode != "guide":
+                planned = quick.match(request, self.last_quick)
                 if planned:
+                    self.last_quick = planned
                     result.used_model = False
                     shot = self.look()
                     self.out("  quick command, no model needed")
@@ -121,7 +130,8 @@ class Agent:
                 shot = self.look()
                 self.out(f"round {round_no}: looking at the screen ({shot.size[0]}x{shot.size[1]})")
                 started = time.monotonic()
-                turn = Turn(request=request, history=list(result.history), shot=shot)
+                turn = Turn(request=request, history=list(result.history), shot=shot,
+                            mode="guide" if self.mode == "guide" else "drive")
                 acted = False
                 for raw in lines_of(self.brain.stream(turn)):
                     try:

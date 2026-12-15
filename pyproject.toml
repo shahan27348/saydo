@@ -31,6 +31,14 @@ dependencies = [
 [project.optional-dependencies]
 live = ["pyautogui>=0.9.54", "pynput>=1.7"]
 voice = ["sounddevice>=0.4", "numpy>=1.26"]
+offline-voice = ["faster-whisper>=1.0"]
+speak = ["pyttsx3>=2.90"]
+mcp = ["mcp>=1.2"]
+app = [
+  "pyautogui>=0.9.54", "pynput>=1.7", "sounddevice>=0.4", "numpy>=1.26",
+  "pyttsx3>=2.90", "keyring>=24",
+]
+all = ["saydo[app,mcp]"]
 dev = ["pytest>=8"]
 
 [project.urls]
@@ -41,8 +49,14 @@ Issues = "https://github.com/shahan27348/saydo/issues"
 [project.scripts]
 saydo = "saydo.cli:main"
 
+[project.gui-scripts]
+saydo-app = "saydo.app:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+saydo = ["assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

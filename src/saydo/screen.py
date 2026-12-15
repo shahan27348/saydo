@@ -53,7 +53,7 @@ def shrink(image: Image.Image, left: int = 0, top: int = 0, max_side: int = 1280
 def capture(monitor: int = 1, max_side: int = 1280) -> Shot:
     import mss
 
-    with mss.mss() as sct:
+    with (mss.MSS() if hasattr(mss, "MSS") else mss.mss()) as sct:
         mon = sct.monitors[monitor]
         raw = sct.grab(mon)
         image = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")

@@ -123,6 +123,7 @@ td:last-child { color: var(--muted); }
 .safety li { padding: 1.1rem 0; border-top: 1.5px solid var(--bg); }
 .safety li b { display: block; font-size: 1.1rem; }
 
+.downloads { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-bottom: 1.2rem; }
 .install-box { position: relative; border: 1.5px solid var(--ink); background: #080807; box-shadow: 10px 10px 0 var(--lime); max-width: 52rem; }
 .install-box pre { margin: 0; padding: 1.6rem 1.5rem; overflow-x: auto; }
 .install-box code { background: none; border: 0; padding: 0; font-size: 0.98rem; line-height: 1.9; }

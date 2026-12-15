@@ -1,49 +1,99 @@
-"""Hands: turn actions into real mouse and keyboard input.
+"""Hands: turn actions into what happens on screen.
 
-`DryHands` prints what would happen and touches nothing (the default).
-`LiveHands` uses pyautogui (`pip install "saydo[live]"`). pyautogui's
-fail-safe stays on: slam the mouse into a screen corner to stop instantly.
-`StopSwitch` adds a second brake: press Esc twice to stop.
+Three kinds, one per mode:
+  DryHands    print what would happen, touch nothing (the default)
+  LiveHands   real mouse and keyboard through pyautogui (Drive mode)
+  GuideHands  never acts; only shows the user where to click (Guide mode)
+
+All of them accept an optional `companion` (the on-screen pointer in the
+desktop app) with `show(x, y, label)` and `hide()`. Before a real click the
+companion lands on the spot first, so you can see where Saydo is going.
+
+Brakes: pyautogui's fail-safe stays on (push the mouse into a screen corner),
+and `StopSwitch` stops on Esc pressed twice within a second.
 """
 
 from __future__ import annotations
 
+import sys
 import time
-from typing import Callable
+from typing import Callable, Protocol
 
 from saydo.actions import Action
 from saydo.screen import Shot
+
+POINTER_VERBS = ("click", "double", "right", "move")
 
 
 class Stopped(Exception):
     """The user pulled the brake."""
 
 
+class Companion(Protocol):
+    def show(self, x: int, y: int, label: str = "") -> None: ...
+    def hide(self) -> None: ...
+
+
+class _NoCompanion:
+    def show(self, x, y, label=""):
+        pass
+
+    def hide(self):
+        pass
+
+
+def describe(action: Action, shot: Shot) -> str:
+    if action.verb in POINTER_VERBS or action.verb == "point":
+        sx, sy = shot.to_screen(*action.args[:2])
+        return f"{action}  -> screen ({sx}, {sy})"
+    if action.verb == "drag":
+        return f"{action}  -> screen {shot.to_screen(*action.args[:2])} to {shot.to_screen(*action.args[2:])}"
+    return str(action)
+
+
 class DryHands:
     live = False
+    mode = "dry"
 
-    def __init__(self, out: Callable[[str], None] = print):
+    def __init__(self, out: Callable[[str], None] = print, companion: Companion | None = None):
         self.out = out
+        self.companion = companion or _NoCompanion()
         self.done: list[str] = []
 
     def run(self, action: Action, shot: Shot) -> None:
-        if action.verb in ("click", "double", "right", "move"):
-            sx, sy = shot.to_screen(*action.args)
-            line = f"{action}  -> screen ({sx}, {sy})"
-        elif action.verb == "drag":
-            a = shot.to_screen(*action.args[:2])
-            b = shot.to_screen(*action.args[2:])
-            line = f"{action}  -> screen {a} to {b}"
-        else:
-            line = str(action)
+        line = describe(action, shot)
+        if action.verb in POINTER_VERBS or action.verb in ("point", "drag"):
+            label = action.args[2] if action.verb == "point" else f"would {action.verb}"
+            self.companion.show(*shot.to_screen(*action.args[:2]), label)
         self.done.append(line)
         self.out(f"  [dry run] {line}")
 
 
+class GuideHands(DryHands):
+    """Guide mode: point and explain, never press anything."""
+
+    mode = "guide"
+
+    def run(self, action: Action, shot: Shot) -> None:
+        if action.verb == "point":
+            x, y, label = action.args
+            sx, sy = shot.to_screen(x, y)
+            self.companion.show(sx, sy, label)
+            self.done.append(describe(action, shot))
+            self.out(f"  look here: {label or 'this spot'}  ({sx}, {sy})")
+            time.sleep(1.2 if label else 0.6)
+        elif action.verb == "wait":
+            time.sleep(action.args[0])
+        else:
+            self.out(f"  (guide mode does not act) {action}")
+
+
 class LiveHands:
     live = True
+    mode = "drive"
 
-    def __init__(self, stop: "StopSwitch | None" = None):
+    def __init__(self, stop: "StopSwitch | None" = None, companion: Companion | None = None,
+                 out: Callable[[str], None] = print):
         try:
             import pyautogui
         except ImportError as exc:  # pragma: no cover - depends on the machine
@@ -52,14 +102,24 @@ class LiveHands:
         pyautogui.PAUSE = 0.05
         self.gui = pyautogui
         self.stop = stop
+        self.companion = companion or _NoCompanion()
+        self.out = out
 
-    def run(self, action: Action, shot: Shot) -> None:
+    def _check(self) -> None:
         if self.stop and self.stop.tripped:
             raise Stopped()
+
+    def run(self, action: Action, shot: Shot) -> None:
+        self._check()
         g, verb, a = self.gui, action.verb, action.args
+        self.out(f"  {describe(action, shot)}")
         try:
-            if verb in ("click", "double", "right", "move"):
+            if verb in POINTER_VERBS:
                 x, y = shot.to_screen(*a)
+                self.companion.show(x, y, verb)
+                time.sleep(0.25)  # let the companion land so you can see where it goes
+                self.companion.hide()  # never let it sit between the pointer and the target
+                self._check()
                 if verb == "click":
                     g.click(x, y)
                 elif verb == "double":
@@ -68,9 +128,14 @@ class LiveHands:
                     g.rightClick(x, y)
                 else:
                     g.moveTo(x, y, duration=0.15)
+            elif verb == "point":
+                x, y = shot.to_screen(*a[:2])
+                self.companion.show(x, y, a[2])
+                time.sleep(0.8)
             elif verb == "drag":
                 x1, y1 = shot.to_screen(*a[:2])
                 x2, y2 = shot.to_screen(*a[2:])
+                self.companion.show(x1, y1, "drag")
                 g.moveTo(x1, y1)
                 g.dragTo(x2, y2, duration=0.4, button="left")
             elif verb == "type":
@@ -81,21 +146,18 @@ class LiveHands:
             elif verb == "scroll":
                 direction, amount = a
                 # pyautogui passes raw wheel units on Windows (120 per notch).
-                clicks = amount * 120 if _is_windows() else amount
+                clicks = amount * 120 if sys.platform.startswith("win") else amount
                 if direction in ("up", "down"):
                     g.scroll(clicks if direction == "up" else -clicks)
                 else:
                     g.hscroll(clicks if direction == "right" else -clicks)
             elif verb == "wait":
-                time.sleep(a[0])
+                end = time.monotonic() + a[0]
+                while time.monotonic() < end:
+                    self._check()
+                    time.sleep(0.05)
         except g.FailSafeException as exc:
             raise Stopped() from exc
-
-
-def _is_windows() -> bool:
-    import sys
-
-    return sys.platform.startswith("win")
 
 
 class StopSwitch:
@@ -106,6 +168,16 @@ class StopSwitch:
         self._last = 0.0
         self._listener = None
 
+    def press_escape(self) -> None:
+        now = time.monotonic()
+        if now - self._last < 1.0:
+            self.tripped = True
+        self._last = now
+
+    def reset(self) -> None:
+        self.tripped = False
+        self._last = 0.0
+
     def start(self) -> bool:
         try:
             from pynput import keyboard
@@ -114,10 +186,7 @@ class StopSwitch:
 
         def on_press(key):
             if key == keyboard.Key.esc:
-                now = time.monotonic()
-                if now - self._last < 1.0:
-                    self.tripped = True
-                self._last = now
+                self.press_escape()
 
         self._listener = keyboard.Listener(on_press=on_press, daemon=True)
         self._listener.start()

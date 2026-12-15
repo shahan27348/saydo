@@ -30,13 +30,19 @@ from saydo.screen import Shot
 SYSTEM_PROMPT = """You are Saydo, an agent that operates a computer for the user.
 You get the user's request, a screenshot ({w}x{h} pixels) and what you already did.
 Answer ONLY with actions, one per line, from this list:
-  click X Y | double X Y | right X Y | move X Y | drag X1 Y1 X2 Y2
-  type "text" | key COMBO (e.g. key ctrl+l, key enter) | scroll up|down|left|right N
-  wait SECONDS | note "short message for the user" | done
+{verbs}
 X and Y are pixels on the screenshot. Write at most {max_lines} actions, then stop:
 you will get a fresh screenshot. Write `done` when the request is complete.
 Never type passwords, card numbers or secrets. If the request is unclear or unsafe,
 write a note explaining why and then done.{os_hint}"""
+
+DRIVE_VERBS = """  click X Y | double X Y | right X Y | move X Y | drag X1 Y1 X2 Y2
+  type "text" | key COMBO (e.g. key ctrl+l, key enter) | scroll up|down|left|right N
+  point X Y "label" | wait SECONDS | note "short message for the user" | done"""
+
+GUIDE_VERBS = """  point X Y "what to click and why" | note "a short explanation" | done
+GUIDE MODE: you must not act. Teach the user: point at each place they should click,
+one step at a time, with a short label, and explain in notes."""
 
 
 @dataclass
@@ -45,6 +51,7 @@ class Turn:
     history: list[str]
     shot: Shot
     max_lines: int = 6
+    mode: str = "drive"
 
 
 def system_prompt(turn: Turn) -> str:
@@ -52,7 +59,8 @@ def system_prompt(turn: Turn) -> str:
 
     w, h = turn.shot.size
     hint = f"\nThe computer runs {platform.system()}."
-    return SYSTEM_PROMPT.format(w=w, h=h, max_lines=turn.max_lines, os_hint=hint)
+    verbs = GUIDE_VERBS if turn.mode == "guide" else DRIVE_VERBS
+    return SYSTEM_PROMPT.format(w=w, h=h, max_lines=turn.max_lines, os_hint=hint, verbs=verbs)
 
 
 def user_text(turn: Turn) -> str:
@@ -75,7 +83,14 @@ class DemoBrain(Brain):
 
     def stream(self, turn: Turn) -> Iterator[str]:
         w, h = turn.shot.size
-        if not turn.history:
+        if turn.mode == "guide":
+            script = [
+                'note "Demo brain: here is where you would start."',
+                f'point {w // 2} {round(h * 0.06)} "Click the address bar"',
+                'note "Then type your search and press Enter."',
+                "done",
+            ]
+        elif not turn.history:
             script = [
                 'note "Demo brain: no model, no network. Showing what a run looks like."',
                 f"move {w // 2} {h // 2}",

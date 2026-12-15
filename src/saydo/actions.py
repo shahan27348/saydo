@@ -6,6 +6,7 @@ A model (or a quick command) answers with plain lines, one action per line:
     double 420 310         double click
     right 420 310          right click
     move 420 310           move the pointer only
+    point 420 310 "Here"   show the user a spot (the only pointer action in Guide mode)
     drag 10 10 200 200     press at the first point, release at the second
     type "hello world"     type text
     key ctrl+t             press a key or a combo
@@ -45,6 +46,9 @@ class Action:
     def __str__(self) -> str:
         if self.verb in ("type", "note"):
             return f'{self.verb} "{self.args[0]}"'
+        if self.verb == "point":
+            x, y, label = self.args
+            return f"point {_fmt(x)} {_fmt(y)}" + (f' "{label}"' if label else "")
         return " ".join([self.verb, *map(_fmt, self.args)])
 
 
@@ -96,6 +100,15 @@ def parse_line(line: str) -> Action | None:
         if x < 0 or y < 0:
             raise ParseError("negative coordinates")
         return Action(verb, (x, y))
+    if verb == "point":
+        m = re.match(r"^(-?[\d.]+)[\s,]+(-?[\d.]+)\s*(.*)$", rest)
+        if not m:
+            raise ParseError("point needs x y and an optional label")
+        x, y = _num(m.group(1)), _num(m.group(2))
+        if x < 0 or y < 0:
+            raise ParseError("negative coordinates")
+        label = _unquote(m.group(3))[:120]
+        return Action("point", (x, y, label))
     if verb == "drag":
         nums = rest.replace(",", " ").split()
         if len(nums) != 4:
