@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saydo: Free Open-Source OpenAI Skydive Alternative | AI Agent That Uses Your Computer</title>
+<meta name="description" content="Saydo is a free, open-source OpenAI Skydive alternative. Say what you want and this AI computer-use agent clicks, types and scrolls for you on Windows, macOS and Linux, with any model, including free local ones.">
+<meta name="keywords" content="openai skydive alternative, skydive alternative open source, computer use agent, ai agent that controls computer, voice desktop automation, ollama computer use">
+<link rel="canonical" href="https://shahan27348.github.io/saydo/">
+<meta name="theme-color" content="#0e0e0c">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Saydo">
+<meta property="og:title" content="Saydo: the open-source OpenAI Skydive alternative">
+<meta property="og:description" content="Say it. Done. A free AI agent that sees your screen and clicks, types and scrolls for you. Any model, any OS.">
+<meta property="og:url" content="https://shahan27348.github.io/saydo/">
+<meta property="og:image" content="https://shahan27348.github.io/saydo/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Saydo: the open-source OpenAI Skydive alternative">
+<meta name="twitter:description" content="Say it. Done. A free AI agent that uses your computer for you. Any model, any OS.">
+<meta name="twitter:image" content="https://shahan27348.github.io/saydo/og.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;600&family=Inter+Tight:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Saydo",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Windows, macOS, Linux",
+      "description": "Free, open-source AI computer-use agent and OpenAI Skydive alternative. Works with any model.",
+      "url": "https://shahan27348.github.io/saydo/",
+      "downloadUrl": "https://github.com/shahan27348/saydo",
+      "license": "https://opensource.org/licenses/MIT",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Is Saydo a free OpenAI Skydive alternative?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Saydo is free and open source under the MIT license. You bring your own model: an API key from OpenAI, Anthropic, Google, OpenRouter or Groq, or a free local model through Ollama or LM Studio." } },
+        { "@type": "Question", "name": "Which operating systems does Saydo support?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Windows, macOS and Linux. It needs Python 3.10 or newer." } },
+        { "@type": "Question", "name": "Can Saydo run fully offline?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. With a local vision model in Ollama or LM Studio, screenshots and requests never leave your computer." } },
+        { "@type": "Question", "name": "Is it safe to let an AI control my mouse?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Saydo starts in dry-run mode and only shows what it would do. In live mode a guard asks before anything that sends, pays or deletes, blocks secrets and dangerous key combos, and Esc twice stops everything." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="./" aria-label="Saydo home"><span class="mark">▍</span>saydo</a>
+  <nav>
+    <a href="#how">How</a>
+    <a href="#models">Models</a>
+    <a href="#safety">Safety</a>
+    <a href="#faq">FAQ</a>
+    <a class="gh" href="https://github.com/shahan27348/saydo">GitHub ↗</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="kicker">Open-source · MIT · Windows / macOS / Linux</p>
+      <h1>Say it.<br><em>Done.</em></h1>
+      <p class="lede">Saydo is the free, open-source <strong>OpenAI Skydive alternative</strong>. Tell it what you want in plain words or with your voice. It looks at your screen, then clicks, types and scrolls for you, using the AI model <em>you</em> choose.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install">Install in 30 seconds</a>
+        <a class="btn ghost" href="https://github.com/shahan27348/saydo">Star on GitHub</a>
+      </div>
+    </div>
+
+    <figure class="term" aria-label="A Saydo run in the terminal">
+      <div class="term-bar"><span></span><span></span><span></span><b>saydo — live</b></div>
+      <pre id="term-body" class="term-body"></pre>
+      <noscript><pre class="term-body">$ saydo do "open youtube and search lofi" --live
+round 1: looking at the screen
+  key win
+  type "chrome"
+  key enter
+  ...
+done: 9 actions</pre></noscript>
+    </figure>
+  </section>
+
+  <section class="ticker" id="models" aria-label="Supported models">
+    <div class="ticker-track">
+      <span>OpenAI</span><i>/</i><span>Anthropic Claude</span><i>/</i><span>Google Gemini</span><i>/</i><span>OpenRouter</span><i>/</i><span>Groq</span><i>/</i><span>Ollama</span><i>/</i><span>LM Studio</span><i>/</i><span>any OpenAI-compatible server</span><i>/</i>
+      <span aria-hidden="true">OpenAI</span><i>/</i><span aria-hidden="true">Anthropic Claude</span><i>/</i><span aria-hidden="true">Google Gemini</span><i>/</i><span aria-hidden="true">OpenRouter</span><i>/</i><span aria-hidden="true">Groq</span><i>/</i><span aria-hidden="true">Ollama</span><i>/</i><span aria-hidden="true">LM Studio</span><i>/</i><span aria-hidden="true">any OpenAI-compatible server</span><i>/</i>
+    </div>
+  </section>
+
+  <section class="how" id="how">
+    <h2 class="section-title"><span>01</span>How it works</h2>
+    <ol class="steps">
+      <li><b>You ask.</b><p>Type <code>saydo do "…"</code> or run <code>saydo listen</code> and speak, in English, Urdu, Hindi, Arabic or dozens of other languages.</p></li>
+      <li><b>It looks.</b><p>Saydo takes a screenshot, shrinks it, and sends it with your request to your model. Simple things like "scroll down" or "new tab" skip the model entirely.</p></li>
+      <li><b>It acts, line by line.</b><p>The model writes one action per line. Each line runs the moment it is complete, so the first click happens before the model has finished writing.</p></li>
+      <li><b>It checks, then repeats.</b><p>A fresh screenshot shows what changed. The loop continues until the model writes <code>done</code>.</p></li>
+    </ol>
+  </section>
+
+  <section class="lang">
+    <h2 class="section-title"><span>02</span>A language any model can speak</h2>
+    <div class="grid-lang">
+      <p class="lang-copy">No giant tool schemas. The model answers in eight tiny verbs, so small local models work as well as big hosted ones.</p>
+      <table>
+        <tbody>
+          <tr><td>click 420 310</td><td>left click on the screenshot</td></tr>
+          <tr><td>double · right · move</td><td>the other pointer moves</td></tr>
+          <tr><td>drag 10 10 200 10</td><td>press, slide, release</td></tr>
+          <tr><td>type "hello"</td><td>type text</td></tr>
+          <tr><td>key ctrl+l</td><td>any key or combo</td></tr>
+          <tr><td>scroll down 5</td><td>up, down, left or right</td></tr>
+          <tr><td>wait 0.5 · note "…"</td><td>pause or tell you something</td></tr>
+          <tr><td>done</td><td>finished</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="features">
+    <h2 class="section-title"><span>03</span>Why people pick Saydo</h2>
+    <div class="cards">
+      <article><h3>Any model</h3><p>One string switches brains: <code>openai:gpt-4.1-mini</code>, <code>anthropic:claude-sonnet-4-5</code>, <code>ollama:qwen2.5vl</code>. No vendor lock-in.</p></article>
+      <article><h3>Free &amp; private</h3><p>Pair it with a local model and nothing leaves your computer. No account, no telemetry.</p></article>
+      <article><h3>Cross-platform</h3><p>Windows, macOS and Linux, with multi-monitor and HiDPI coordinate mapping built in.</p></article>
+      <article><h3>Voice in</h3><p>Talk to it. Use Groq or OpenAI Whisper, or a Whisper server on your own machine.</p></article>
+      <article><h3>Instant commands</h3><p>"scroll down", "press ctrl+s", "open notepad" run immediately, with no model and no network.</p></article>
+      <article><h3>Readable code</h3><p>About 1,200 lines of Python, split by job. Read everything that touches your mouse in one sitting.</p></article>
+    </div>
+  </section>
+
+  <section class="safety" id="safety">
+    <h2 class="section-title"><span>04</span>Safety is the default</h2>
+    <div class="safety-grid">
+      <div class="big">Dry run<br>first.</div>
+      <ul>
+        <li><b>Nothing happens until you say so.</b> Without <code>--live</code>, Saydo only prints what it would do, mapped to real screen pixels.</li>
+        <li><b>Asks before it matters.</b> Sending, paying, deleting, posting and confirming need your yes for every click.</li>
+        <li><b>Refuses the dangerous stuff.</b> It never types things that look like API keys, card numbers or <code>rm -rf</code>, and never presses Alt+F4 or Ctrl+Alt+Del.</li>
+        <li><b>Two brakes.</b> Press Esc twice, or push the mouse into a screen corner, and everything stops.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2 class="section-title"><span>05</span>Install</h2>
+    <div class="install-box">
+      <pre><code id="install-cmd">git clone https://github.com/shahan27348/saydo
+cd saydo
+pip install -e ".[live]"
+saydo demo</code></pre>
+      <button class="copy" data-copy="install-cmd" type="button">Copy</button>
+    </div>
+    <p class="note">Python 3.10+. Then try a real model: <code>saydo do "open youtube and search lofi" -m openai:gpt-4.1-mini</code>. Add <code>--live</code> when the plan looks right.</p>
+  </section>
+
+  <section class="faq" id="faq">
+    <h2 class="section-title"><span>06</span>Questions</h2>
+    <details><summary>Is Saydo a free OpenAI Skydive alternative?</summary><p>Yes. Saydo is free and open source under the MIT license. You bring your own model: an API key from OpenAI, Anthropic, Google, OpenRouter or Groq, or a free local model through Ollama or LM Studio.</p></details>
+    <details><summary>Which operating systems does it support?</summary><p>Windows, macOS and Linux, on Python 3.10 or newer. On macOS, allow your terminal in Screen Recording and Accessibility.</p></details>
+    <details><summary>Can it run fully offline?</summary><p>Yes. With a local vision model such as <code>ollama:qwen2.5vl</code>, your screenshots and requests never leave your computer.</p></details>
+    <details><summary>Does it understand Urdu or Hindi?</summary><p>Yes. Use <code>saydo listen --language ur</code> (or <code>hi</code>, <code>ar</code> and more). Most hosted models also understand typed requests in those languages.</p></details>
+    <details><summary>How do I stop it?</summary><p>Press Esc twice within a second, or push the mouse into any screen corner.</p></details>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-brand">saydo<span>▍</span></div>
+  <p>Open-source AI computer-use agent. MIT licensed. Built by <a href="https://github.com/shahan27348">@shahan27348</a>.</p>
+  <p><a href="https://github.com/shahan27348/saydo">Source</a> · <a href="https://github.com/shahan27348/saydo/issues">Issues</a> · <a href="https://github.com/shahan27348/saydo/blob/main/LICENSE">License</a></p>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>

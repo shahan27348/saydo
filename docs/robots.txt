@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://shahan27348.github.io/saydo/sitemap.xml

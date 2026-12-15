@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "saydo"
+version = "0.1.0"
+description = "Saydo: open-source AI computer-use agent. Say what you want, it clicks and types for you. A free, model-agnostic OpenAI Skydive alternative for Windows, macOS and Linux."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Shahan" }]
+keywords = [
+  "skydive-alternative", "openai-skydive-alternative", "computer-use", "ai-agent",
+  "voice-control", "desktop-automation", "llm", "open-source",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Topic :: Desktop Environment",
+]
+dependencies = [
+  "httpx>=0.27",
+  "mss>=9.0",
+  "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+live = ["pyautogui>=0.9.54", "pynput>=1.7"]
+voice = ["sounddevice>=0.4", "numpy>=1.26"]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://shahan27348.github.io/saydo/"
+Source = "https://github.com/shahan27348/saydo"
+Issues = "https://github.com/shahan27348/saydo/issues"
+
+[project.scripts]
+saydo = "saydo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
