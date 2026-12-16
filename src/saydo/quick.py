@@ -40,7 +40,7 @@ SHORTCUTS = {
 }
 
 _FILLER = re.compile(
-    r"^((okay|ok|so|um|uh|please|kindly|saydo|sadhu|sado|say do)[,.!\s]+"
+    r"^((okay|ok|so|um|uh|please|kindly|then|and|now|saydo|sadhu|sado|say do)[,.!\s]+"
     r"|(hey|hi|hello|yo)\s+\w+[,.!]\s*|(hey|hi|hello|yo)[,.!\s]+"
     r"|(can|could|would|will) you\s+)+"
     r"|[,\s]*\b(please|for me|now)\b[.!?]*$|[.!?]+$", re.I)
@@ -160,7 +160,12 @@ def match(request: str, last: list[Action] | None = None) -> list[Action] | None
     sites = "|".join(sorted(map(re.escape, SITES), key=len, reverse=True))
     m = re.search(rf"\b(?:open|go to)\s+({sites})\s*(?:and\s+)?search(?:\s+for)?\s+(.+)$", text)
     if m and m.group(1) in SEARCH:
-        return open_url(SEARCH[m.group(1)].format(quote_plus(m.group(2).strip())))
+        site = m.group(1)
+        query = re.sub(rf"^(?:on|in)\s+{site}\s+|\s+(?:on|in)\s+{site}$", "", m.group(2).strip())
+        return open_url(SEARCH[site].format(quote_plus(query.strip())))
+    m = re.search(rf"\bsearch(?:\s+for)?\s+(.+?)\s+(?:on|in)\s+({sites})$", text)
+    if m and m.group(2) in SEARCH:
+        return open_url(SEARCH[m.group(2)].format(quote_plus(m.group(1).strip())))
     m = re.search(rf"\b(?:open|go to)\s+({sites})$", text)
     if m:
         return open_url(SITES[m.group(1)])

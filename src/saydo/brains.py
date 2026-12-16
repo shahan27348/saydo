@@ -118,17 +118,23 @@ def post_stream(brain: "Brain", client: httpx.Client, url: str, headers: dict, b
     """POST and return an open streaming response; waits out short rate limits."""
     import time
 
-    for attempt in range(3):
+    waited = 0.0
+    for attempt in range(6):
         r = client.send(client.build_request("POST", url, headers=headers, json=body), stream=True)
         if r.status_code < 400:
             return r
         r.read()
         r.close()
         wait = retry_after(r.status_code, r.text, r.headers)
-        if wait is None or attempt == 2:
+        if wait is None or attempt == 5 or waited + wait > 75:
+            if r.status_code == 429:
+                raise RuntimeError(f"{brain.name}: the free plan's per-minute limit is used up. "
+                                   "Wait a minute, or use a model with higher limits. "
+                                   f"({r.text[:160]})")
             raise RuntimeError(f"{brain.name} answered {r.status_code}: {r.text[:300]}")
         brain.on_wait(f"rate limit, waiting {wait:.0f}s")
         time.sleep(wait + 0.5)
+        waited += wait + 0.5
     raise AssertionError("unreachable")
 
 

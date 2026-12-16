@@ -17,14 +17,17 @@ class Speaker:
         self._engine = None
         self._thread: threading.Thread | None = None
         self._speaking = False
+        self._quiet_since = 0.0
 
     @property
     def busy(self) -> bool:
-        """True while talking or with words still waiting: Live mode should not listen."""
-        return self._speaking or not self._q.empty()
+        """True while talking, with words waiting, or just after: Live mode must not hear it."""
+        import time
 
-    def say(self, text: str) -> None:
-        if not self.enabled or not text.strip():
+        return self._speaking or not self._q.empty() or time.monotonic() - self._quiet_since < 0.7
+
+    def say(self, text: str, force: bool = False) -> None:
+        if not (self.enabled or force) or not text.strip():
             return
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -63,4 +66,7 @@ class Speaker:
             except Exception:  # noqa: BLE001
                 pass
             finally:
+                import time
+
                 self._speaking = False
+                self._quiet_since = time.monotonic()

@@ -427,3 +427,36 @@ def test_update_compares_versions():
 
     assert newer_than("v0.2.0", "0.1.0") and newer_than("0.1.10", "0.1.9")
     assert not newer_than("v0.1.0", "0.1.0") and not newer_than("0.0.9", "0.1.0")
+
+
+def test_session_reply_parsing_and_memory():
+    from saydo.session import Session, parse_reply
+
+    r = parse_reply('say "Okay, opening Gmail."\ndo "open Gmail in the browser"')
+    assert r.say == "Okay, opening Gmail." and r.do == "open Gmail in the browser" and not r.end
+    assert parse_reply("say: bye!\nend").end
+    assert parse_reply("Just plain words").say == "Just plain words"
+
+    class Talker(DemoBrain):
+        seen = []
+
+        def stream(self, turn):
+            Talker.seen.append(turn.text)
+            yield 'say "Sure."\ndo "pause the video"\n'
+
+    s = Session(Talker())
+    assert s.respond("pause it", blank()).do == "pause the video"
+    s.respond("thanks", blank())
+    assert "pause it" in Talker.seen[-1] and s.listening_closely
+
+
+def test_site_search_drops_the_repeated_site_name():
+    acts = quick.match("I said open YouTube and search on YouTube Luffy music.")
+    url = next(a.args[0] for a in acts if a.verb == "type")
+    assert url.endswith("search_query=luffy+music")
+
+
+def test_search_on_site_anywhere_in_the_sentence():
+    acts = quick.match("ok then search lofi music on youtube for me")
+    url = next(a.args[0] for a in acts if a.verb == "type")
+    assert url.endswith("search_query=lofi+music")

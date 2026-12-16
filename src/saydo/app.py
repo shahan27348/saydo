@@ -233,6 +233,23 @@ def parse_hotkey(text: str):
     return mods, (parts[-1] if parts else "space")
 
 
+def claim_single_instance():
+    """Only one Saydo may listen to the mic and drive the mouse. Returns a held socket,
+    or None when another Saydo is already open."""
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if WINDOWS:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        s.bind(("127.0.0.1", 47831))
+        s.listen(1)
+    except OSError:
+        s.close()
+        return None
+    return s
+
+
 class SaydoApp:
     def __init__(self):
         make_dpi_aware()
@@ -255,6 +272,7 @@ class SaydoApp:
         self.companion = CompanionWindow(self.root)
         self.draw_layer = DrawLayer(self.root)
         self.listener = None
+        self.session = None
         self.update_url = None
         self.ui_companion = UiCompanion(self)
         self.busy = False
@@ -466,8 +484,8 @@ class SaydoApp:
     def _paint_live(self):
         on = bool(self.listener)
         self.live_btn.configure(
-            text="◉  Live: listening (say “Saydo, …”)  ·  click to stop" if on
-            else "○  Live mode: off  ·  click to talk hands-free",
+            text="◉  Live session: talk to Saydo  ·  click to end" if on
+            else "○  Start a live session  ·  talk, Saydo talks back",
             bg=LIME if on else BG, fg=BG if on else MUTED,
             highlightbackground=LIME if on else LINE)
 
@@ -477,11 +495,13 @@ class SaydoApp:
         if self.listener and not force:
             self.listener.stop()
             self.listener = None
+            self.session = None
             self.settings.live = False
             self.settings.save()
             self.log("Live mode off")
         elif not self.listener:
-            listener = Listener(self._live_heard, device=self.settings.mic or None)
+            listener = Listener(self._live_heard, device=self.settings.mic or None,
+                                muted=lambda: self.speaker.busy or self.talking)
             try:
                 listener.start()
             except Exception as exc:  # noqa: BLE001
@@ -490,7 +510,10 @@ class SaydoApp:
             self.listener = listener
             self.settings.live = True
             self.settings.save()
-            self.log('Live mode on: just talk. Start with "Saydo, …" when others are around.')
+            self.session = None
+            self.log('Live session on. Say "Saydo, …" to start; after Saydo answers, just keep '
+                     "talking. Say “bye” to end the conversation.")
+            self.speaker.say("Hi, I'm listening.", force=True)
         self._paint_live()
 
     def _live_heard(self, wav: bytes):
@@ -511,18 +534,53 @@ class SaydoApp:
         if looks_like_noise(text):
             self.set_status("ready")
             return
+        from saydo.session import Session
+
         try:
-            checker = Decider(make_brain(self.settings.fast_model or self.settings.model))
-        except Exception:  # noqa: BLE001
-            checker = None
-        if checker and checker.brain.name == "demo":
-            checker = None
-        if not addressed_to_saydo(text, checker):
+            brain = make_brain(self.settings.model)
+            if self.session is None or self.session.brain.name != brain.name:
+                self.session = Session(brain)
+            checker = Decider(make_brain(self.settings.fast_model) if self.settings.fast_model
+                              else brain)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"error: {exc}")
+            self.set_status("ready")
+            return
+        if brain.name == "demo":
+            self.log("Live session needs a real model: pick one in Settings.")
+            self.set_status("ready")
+            return
+        # In the middle of a conversation every sentence counts; otherwise only what is
+        # meant for Saydo.
+        if not self.session.listening_closely and not addressed_to_saydo(text, checker):
             self.log(f'(not for me) "{text}"')
             self.set_status("ready")
             return
         self.log(f'you: "{text}"')
-        self.call_ui(lambda: self.start_run(text), wait=False)
+        from saydo import quick
+
+        if quick.match(text):  # instant commands need no conversation round
+            self.session.history.append(("user", text))
+            self.call_ui(lambda: self.start_run(text, from_session=True), wait=False)
+            return
+        self.set_status("thinking", LIME)
+        try:
+            reply = self.session.respond(text, self._look())
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"error: {exc}")
+            self.set_status("ready")
+            return
+        if reply.say:
+            self.log(f"saydo: {reply.say}")
+            self.speaker.say(reply.say, force=True)
+        if reply.end:
+            self.session.last_reply_at = 0.0
+            self.log('(conversation ended: say "Saydo, …" to start again)')
+        if reply.do:
+            task = reply.do
+            self.call_ui(lambda: self.start_run(task, from_session=True), wait=False)
+        else:
+            self.set_status("listening", LIME)
 
     # ---- updates ---------------------------------------------------------------
     def _check_update(self):
@@ -552,28 +610,30 @@ class SaydoApp:
             self.log(f'you: "{text}"')
             self.start_run(text)
 
-    def start_run(self, request: str):
+    def start_run(self, request: str, from_session: bool = False):
         if self.busy:
             self.log("busy: press Stop first")
             return
         self.busy = True
         self.stop.reset()
         self.set_status(MODE_LABELS[self.settings.mode].lower() + "…", LIME)
-        threading.Thread(target=self._run, args=(request,), daemon=True).start()
+        threading.Thread(target=self._run, args=(request, from_session), daemon=True).start()
 
     def _look(self):
         from saydo.screen import capture
 
         if not WINDOWS:  # Windows keeps the companion out of captures by itself
             self.ui_companion.hide()
-        return capture(monitor=self.settings.monitor)
+        # Free plans count image tokens per minute: a smaller picture goes further.
+        side = 1024 if self.settings.model.startswith("groq:") else 1280
+        return capture(monitor=self.settings.monitor, max_side=side)
 
     def _confirm(self, action, reason) -> bool:
         return bool(self.call_ui(lambda: messagebox.askyesno(
             "Saydo asks first", f"{action}\n\n{reason}.\n\nRun it?", parent=self.root),
             timeout=600))
 
-    def _run(self, request: str):
+    def _run(self, request: str, from_session: bool = False):
         from pathlib import Path
 
         from saydo.agent import Agent, Journal
@@ -599,7 +659,8 @@ class SaydoApp:
                 hands = DryHands(self.log, self.ui_companion)
             agent = Agent(brain, hands, self._look, self._confirm, out=self.log,
                           max_rounds=self.settings.rounds, journal=Journal(Path(HOME) / "runs"),
-                          say=self.speaker.say, grid=self.settings.grid,
+                          say=(lambda text: self.speaker.say(text, force=True)) if from_session
+                          else self.speaker.say, grid=self.settings.grid,
                           decider=Decider(fast) if fast.name != "demo" else None,
                           notes=current_notes)
             agent.last_quick = self.last_quick
@@ -607,6 +668,15 @@ class SaydoApp:
             self.last_quick = agent.last_quick
             word = "done" if result.finished else ("stopped" if result.stopped else "not finished")
             self.log(f"{word}: {result.steps} action(s)")
+            if from_session and self.session:
+                self.session.task_finished(request, result.finished, result.notes)
+                if mode == "dry":
+                    self.speaker.say("That was a dry run, so I only showed the plan. "
+                                     "Switch to Drive to let me do it.", force=True)
+                elif not result.finished and not result.stopped:
+                    self.speaker.say("I could not finish that.", force=True)
+                elif result.finished and not result.notes:
+                    self.speaker.say("Done.", force=True)
         except Exception as exc:  # noqa: BLE001 - show every failure in plain words
             self.log(f"error: {exc}")
             try:
@@ -787,7 +857,16 @@ class SaydoApp:
 
 
 def main() -> int:
+    lock = claim_single_instance()
+    if lock is None:
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo("Saydo", "Saydo is already open. Look for its panel near the "
+                            "bottom-right corner of your screen.")
+        root.destroy()
+        return 0
     SaydoApp().run()
+    lock.close()
     return 0
 
 

@@ -293,8 +293,10 @@ class Listener:
     thread for each thing said. Set `paused` while Saydo talks or acts, so it does
     not hear itself."""
 
-    def __init__(self, on_utterance, device: str | None = None, rate: int = RATE):
+    def __init__(self, on_utterance, device: str | None = None, rate: int = RATE,
+                 muted=None):
         self.on_utterance = on_utterance
+        self.muted = muted or (lambda: False)  # e.g. while Saydo speaks: never hear itself
         self.recorder = Recorder(rate, device)
         self.segmenter = Segmenter(rate)
         self.paused = False
@@ -312,8 +314,9 @@ class Listener:
         native = RATE
 
         def callback(indata, frames, time_info, status):
-            if self.paused:
+            if self.paused or self.muted():
                 self.segmenter.active = False
+                self.segmenter.speech = []
                 return
             data = bytes(indata)
             if native != RATE:

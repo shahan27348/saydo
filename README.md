@@ -22,7 +22,8 @@ If you are looking for an **OpenAI Skydive alternative that is open source**, fr
 ## Features
 
 - **Desktop app with push to talk.** A small always-on-top panel. Hold **Ctrl+Space**, say what you want, let go. Type into it if you prefer. One code base for Windows, macOS and Linux.
-- **Live mode: hands-free.** Click *Live mode* (or run `saydo live`) and just talk. Saydo listens all the time, cuts your speech into requests by itself, and acts on the ones meant for it: anything that starts with "Saydo, …", or that a small yes/no model judges to be a request for the computer. It stops listening while it acts or speaks, so it never hears itself.
+- **Live session: talk with Saydo.** Click *Start a live session* and have a conversation. Saydo answers out loud, remembers what was said ("now pause it" works), answers questions about what is on your screen, and does the work when you ask for it. After it replies, keep talking without saying its name; say "bye" to end. It never hears its own voice.
+- **Live mode on the command line.** `saydo live` keeps listening and acts on what you say. Saydo listens all the time, cuts your speech into requests by itself, and acts on the ones meant for it: anything that starts with "Saydo, …", or that a small yes/no model judges to be a request for the computer. It stops listening while it acts or speaks, so it never hears itself.
 - **Exact clicks with a grid.** The screenshot the model sees carries a faint numbered grid every 100 pixels, so the model reads coordinates instead of guessing them.
 - **A fast second model for quick decisions.** Set a *fast model* (for example `groq:openai/gpt-oss-20b`) and Saydo uses it for yes/no questions: "was that meant for me?" and "is the task really finished on this screen?". The big model only plans.
 - **Checks before it says done.** In Drive mode, when the model says it is finished right after acting, Saydo takes a fresh screenshot and checks first.
