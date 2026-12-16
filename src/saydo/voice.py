@@ -56,14 +56,52 @@ def record(seconds: float = 5.0, rate: int = RATE) -> bytes:
     return to_wav(frames.tobytes(), rate)
 
 
+def input_devices() -> list[str]:
+    """Names of the microphones on this computer (one per name)."""
+    try:
+        sd = _sounddevice()
+        names = []
+        for d in sd.query_devices():
+            if d["max_input_channels"] > 0 and d["name"] not in names:
+                names.append(d["name"])
+        return names
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def peak(wav: bytes) -> int:
+    """Loudest sample in a 16-bit WAV."""
+    import array
+
+    with wave.open(io.BytesIO(wav)) as w:
+        samples = array.array("h", w.readframes(w.getnframes()))
+    return max((abs(s) for s in samples), default=0)
+
+
+def is_silent(wav: bytes, threshold: int = 200) -> bool:
+    """True when nothing reached the mic: a muted or blocked mic gives near-zero samples.
+    Whisper turns silence into phrases like "Thank you.", so silence is never sent."""
+    return peak(wav) < threshold
+
+
 class Recorder:
     """Push to talk: start() when the key goes down, stop() when it comes up."""
 
-    def __init__(self, rate: int = RATE):
+    def __init__(self, rate: int = RATE, device: str | None = None):
         self.rate = rate
+        self.device = device
         self._chunks: list[bytes] = []
         self._stream = None
         self._lock = threading.Lock()
+
+    def _device_index(self, sd) -> int | None:
+        """The same mic is listed once per Windows audio API; take the first match."""
+        if not self.device:
+            return None
+        for i, d in enumerate(sd.query_devices()):
+            if d["name"] == self.device and d["max_input_channels"] > 0:
+                return i
+        return None
 
     @property
     def recording(self) -> bool:
@@ -74,14 +112,24 @@ class Recorder:
             return
         sd = _sounddevice()
         self._chunks = []
+        device = self._device_index(sd)
 
         def callback(indata, frames, time_info, status):
             with self._lock:
                 self._chunks.append(bytes(indata))
 
-        self._stream = sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
-                                         callback=callback)
-        self._stream.start()
+        # Bluetooth headsets often only run at 8 kHz: fall back to the mic's own rate.
+        info = sd.query_devices(device if device is not None else sd.default.device[0])
+        for rate in (self.rate, int(info["default_samplerate"])):
+            try:
+                self._stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
+                                                 callback=callback, device=device)
+                self._stream.start()
+                self._native_rate = rate
+                return
+            except Exception:  # noqa: BLE001 - try the next rate
+                self._stream = None
+        raise RuntimeError(f"Could not open the microphone {info['name']!r}")
 
     def stop(self) -> bytes:
         stream, self._stream = self._stream, None
@@ -91,9 +139,31 @@ class Recorder:
         stream.close()
         with self._lock:
             pcm = b"".join(self._chunks)
-        if len(pcm) < self.rate * 2 * 0.25:  # under a quarter second: a slip of the finger
+        rate = getattr(self, "_native_rate", self.rate)
+        if len(pcm) < rate * 2 * 0.25:  # under a quarter second: a slip of the finger
             return b""
+        if rate != self.rate:
+            pcm = resample(pcm, rate, self.rate)
         return to_wav(pcm, self.rate)
+
+
+def resample(pcm16: bytes, src: int, dst: int) -> bytes:
+    import numpy as np
+
+    x = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32)
+    n = int(len(x) * dst / src)
+    y = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)
+    return y.astype(np.int16).tobytes()
+
+
+def friendly_name(name: str) -> str:
+    """'Headset (@System32\\...;(AIRBUD 425 ENC QUAD MIC))' -> 'Headset: AIRBUD 425 ENC QUAD MIC'."""
+    import re
+
+    m = re.search(r";\(([^()]+)\)\)?\s*$", name)
+    if "@System32" in name and m:
+        return f"Headset: {m.group(1).strip()}"
+    return name.strip()
 
 
 def is_loopback_url(url: str) -> bool:

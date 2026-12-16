@@ -29,7 +29,7 @@ MODEL_EXAMPLES = """\
   anthropic:claude-sonnet-4-5            ANTHROPIC_API_KEY
   gemini:gemini-2.5-flash                GEMINI_API_KEY
   openrouter:qwen/qwen2.5-vl-72b-instruct  OPENROUTER_API_KEY
-  groq:meta-llama/llama-4-scout-17b-16e-instruct  GROQ_API_KEY
+  groq:qwen/qwen3.8-27b                  GROQ_API_KEY (fast, free tier)
   ollama:qwen2.5vl                       free, runs on your computer (ollama.com)
   lmstudio:<model>                       free, runs on your computer
   compat:<model>                         any OpenAI-compatible server (SAYDO_COMPAT_URL)"""
@@ -247,6 +247,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             _out(f"Listening for {args.seconds:g} seconds...")
             audio = record(args.seconds)
+        from saydo.voice import is_silent
+
+        if is_silent(audio):
+            _out("No sound reached the microphone. Check it is not muted and that apps may use it.")
+            return 1
         try:
             text = transcribe(audio, args.stt, args.language)
         except RuntimeError as exc:

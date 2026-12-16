@@ -28,7 +28,7 @@ MODE_HELP = {
 }
 MODEL_CHOICES = [
     "demo", "openai:gpt-4.1-mini", "anthropic:claude-sonnet-4-5", "gemini:gemini-2.5-flash",
-    "openrouter:qwen/qwen2.5-vl-72b-instruct", "groq:meta-llama/llama-4-scout-17b-16e-instruct",
+    "openrouter:qwen/qwen2.5-vl-72b-instruct", "groq:qwen/qwen3.8-27b",
     "ollama:qwen2.5vl", "lmstudio:local-model",
 ]
 WINDOWS = sys.platform.startswith("win")
@@ -186,7 +186,7 @@ class SaydoApp:
 
         self.stop = StopSwitch()
         self.speaker = Speaker(self.settings.speak_replies)
-        self.recorder = Recorder()
+        self.recorder = Recorder(device=self.settings.mic or None)
         self._build()
         hide_from_capture(self.root)
         self._place()
@@ -346,7 +346,14 @@ class SaydoApp:
         threading.Thread(target=self._hear_then_run, args=(wav,), daemon=True).start()
 
     def _hear_then_run(self, wav: bytes):
-        from saydo.voice import transcribe
+        from saydo.voice import is_silent, transcribe
+
+        if is_silent(wav):
+            self.log("mic: no sound came in. Check that the mic is not muted, that "
+                     "Windows Settings > Privacy > Microphone allows desktop apps, "
+                     "and pick your mic in Settings > Microphone.")
+            self.set_status("ready")
+            return
 
         try:
             text = transcribe(wav, self.settings.stt, self.settings.language or None)
@@ -489,6 +496,13 @@ class SaydoApp:
         lang = tk.Entry(win, width=45)
         lang.insert(0, self.settings.language)
         lang.grid(row=2, column=1, pady=3)
+        from saydo.voice import friendly_name, input_devices
+
+        mics = {friendly_name(n): n for n in input_devices()}
+        label("Microphone", 13 + len(KEY_NAMES))
+        mic = ttk.Combobox(win, values=["(system default)"] + list(mics), width=42, state="readonly")
+        mic.set(friendly_name(self.settings.mic) if self.settings.mic else "(system default)")
+        mic.grid(row=13 + len(KEY_NAMES), column=1, pady=3)
         label("Talk shortcut", 3)
         hotkey = tk.Entry(win, width=45)
         hotkey.insert(0, self.settings.talk_hotkey)
@@ -515,6 +529,8 @@ class SaydoApp:
             self.settings.talk_hotkey = hotkey.get().strip() or "ctrl+space"
             self.settings.speak_replies = speak.get()
             self.settings.companion = comp.get()
+            self.settings.mic = mics.get(mic.get(), "")
+            self.recorder.device = self.settings.mic or None
             self.settings.save()
             self.speaker.enabled = self.settings.speak_replies
             stored = True
@@ -529,7 +545,7 @@ class SaydoApp:
             win.destroy()
 
         tk.Button(win, text="Save", command=save, bg=LIME, fg=BG, relief="flat", padx=16,
-                  font=font).grid(row=7 + len(KEY_NAMES), column=1, sticky="e", pady=(12, 0))
+                  font=font).grid(row=14 + len(KEY_NAMES), column=1, sticky="e", pady=(12, 0))
 
     def quit(self):
         self.stop.tripped = True

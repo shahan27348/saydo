@@ -273,3 +273,12 @@ def test_mcp_server_lists_tools():
 def test_cli_guide_mode(capsys):
     assert main(["do", "how do I search", "--guide", "--blank", "--no-log", "--no-quick"]) == 0
     assert "look here" in capsys.readouterr().out
+
+
+def test_silence_is_never_transcribed():
+    from saydo.voice import is_silent, peak, to_wav
+
+    quiet = to_wav(b"\x01\x00" * 16000)
+    loud = to_wav((b"\x00\x10" + b"\x00\xf0") * 8000)
+    assert peak(quiet) == 1 and is_silent(quiet)
+    assert not is_silent(loud)

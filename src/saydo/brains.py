@@ -6,7 +6,7 @@ Pick one with a "vendor:model" string:
     anthropic:claude-sonnet-4-5            ANTHROPIC_API_KEY
     gemini:gemini-2.5-flash                GEMINI_API_KEY
     openrouter:qwen/qwen2.5-vl-72b-instruct  OPENROUTER_API_KEY
-    groq:meta-llama/llama-4-scout-17b-16e-instruct  GROQ_API_KEY
+    groq:qwen/qwen3.8-27b                  GROQ_API_KEY (fast, free tier)
     ollama:qwen2.5vl                       no key, runs on your machine
     lmstudio:<model>                       no key, runs on your machine
     compat:<model>                         SAYDO_COMPAT_URL (+ SAYDO_COMPAT_KEY)

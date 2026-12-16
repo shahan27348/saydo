@@ -32,6 +32,7 @@ class Settings:
     rounds: int = 8
     monitor: int = 1
     companion: bool = True
+    mic: str = ""                  # input device name, "" = system default
 
     @classmethod
     def load(cls, path: Path = SETTINGS) -> "Settings":
