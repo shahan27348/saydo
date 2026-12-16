@@ -6,7 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c6f432?labelColor=111" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-111?logo=python&logoColor=c6f432" alt="Windows, macOS, Linux">
   <img src="https://img.shields.io/badge/python-3.10%2B-111" alt="Python 3.10+">
-  <a href="https://shahan27348.github.io/saydo/"><img src="https://img.shields.io/badge/website-saydo-c6f432?labelColor=111" alt="Website"></a>
+  <a href="https://saydo.shahandeveloper.me/"><img src="https://img.shields.io/badge/website-saydo-c6f432?labelColor=111" alt="Website"></a>
 </p>
 
 <p align="center">
