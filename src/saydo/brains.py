@@ -32,7 +32,11 @@ You get the user's request, a screenshot ({w}x{h} pixels) and what you already d
 Answer ONLY with actions, one per line, from this list:
 {verbs}
 X and Y are pixels on the screenshot. Write at most {max_lines} actions, then stop:
-you will get a fresh screenshot. Write `done` when the request is complete.
+you will get a fresh screenshot. Write `done` only when the CURRENT screenshot shows the
+request is complete; never write done right after other actions you have not seen work.
+To open a website: if a browser is already in front, press key ctrl+l, type the address,
+key enter. Otherwise use the system's open-address shortcut given below. Never type web
+addresses into the Start menu search.
 Never type passwords, card numbers or secrets. If the request is unclear or unsafe,
 write a note explaining why and then done.{os_hint}"""
 
@@ -58,7 +62,14 @@ def system_prompt(turn: Turn) -> str:
     import platform
 
     w, h = turn.shot.size
-    hint = f"\nThe computer runs {platform.system()}."
+    system = platform.system()
+    hint = f"\nThe computer runs {system}."
+    if system == "Windows":
+        hint += (" Open apps with: key win, type the app name, wait 0.8, key enter."
+                 " Open a website in the default browser with: key win+r, wait 0.5,"
+                 ' type "https://the-address", key enter.')
+    elif system == "Darwin":
+        hint += " Open apps with: key command+space, type the app name, wait 0.8, key enter."
     verbs = GUIDE_VERBS if turn.mode == "guide" else DRIVE_VERBS
     return SYSTEM_PROMPT.format(w=w, h=h, max_lines=turn.max_lines, os_hint=hint, verbs=verbs)
 

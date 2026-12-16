@@ -133,6 +133,7 @@ class Agent:
                 turn = Turn(request=request, history=list(result.history), shot=shot,
                             mode="guide" if self.mode == "guide" else "drive")
                 acted = False
+                moved = False  # did anything on screen change this round?
                 for raw in lines_of(self.brain.stream(turn)):
                     try:
                         action = parse_line(raw)
@@ -142,6 +143,15 @@ class Agent:
                     if action is None:
                         continue
                     acted = True
+                    if (action.verb == "done" and moved and getattr(self.hands, "live", False)
+                            and round_no < self.max_rounds):
+                        # Never trust "done" written blind: look again first.
+                        result.history.append("(you wrote done: check this fresh screenshot and "
+                                              "write done only if the request is really complete)")
+                        self.out("  checking the screen before calling it done")
+                        break
+                    if action.verb not in ("note", "wait", "point", "done"):
+                        moved = True
                     if self._do(action, shot, guard, result):
                         result.finished = True
                         break

@@ -282,3 +282,40 @@ def test_silence_is_never_transcribed():
     loud = to_wav((b"\x00\x10" + b"\x00\xf0") * 8000)
     assert peak(quiet) == 1 and is_silent(quiet)
     assert not is_silent(loud)
+
+
+def test_open_only_matches_app_names():
+    assert quick.match("open notepad")
+    assert quick.match("open visual studio code")
+    assert quick.match("open spotify and play songs") is None
+
+
+def test_live_done_is_checked_on_a_fresh_screenshot():
+    class Blind(DemoBrain):
+        calls = 0
+
+        def stream(self, turn):
+            Blind.calls += 1
+            yield "key ctrl+t\ndone\n" if Blind.calls == 1 else "done\n"
+
+    class LiveDry(DryHands):
+        live = True
+
+    out = []
+    agent = Agent(Blind(), LiveDry(out.append), blank, confirm=lambda a, r: True,
+                  out=out.append, use_quick=False)
+    result = agent.run("open a new tab")
+    assert result.finished and Blind.calls == 2
+    assert any("checking the screen" in line for line in out)
+
+
+def test_websites_open_without_a_model():
+    def typed(actions):
+        return next(a.args[0] for a in actions if a.verb == "type")
+
+    assert typed(quick.match("open youtube")).endswith("youtube.com")
+    assert typed(quick.match("open youtube.com")) == "https://youtube.com"
+    assert typed(quick.match("Open YouTube and search lofi music")).endswith(
+        "youtube.com/results?search_query=lofi+music")
+    assert typed(quick.match("search cricket score on google")).endswith("search?q=cricket+score")
+    assert typed(quick.match("play coke studio on youtube")).endswith("search_query=coke+studio")

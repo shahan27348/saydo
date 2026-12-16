@@ -39,7 +39,9 @@ SHORTCUTS = {
     "escape": "escape",
 }
 
-_FILLER = re.compile(r"^(please\s+|can you\s+|could you\s+|saydo[,\s]+)+|[.!?]+$", re.I)
+_FILLER = re.compile(
+    r"^((okay|ok|hey|hi|so|um|uh|please|kindly|saydo)[,.!\s]+|(can|could|would|will) you\s+)+"
+    r"|[,\s]*\b(please|for me|now)\b[.!?]*$|[.!?]+$", re.I)
 _SCROLL = re.compile(r"^scroll\s+(up|down|left|right)(?:\s+(a lot|a little|more|\d+))?$")
 _PRESS = re.compile(r"^(?:press|hit)\s+(.+)$")
 _TYPE = re.compile(r"^(?:type|write)\s+(.+)$", re.I)
@@ -64,6 +66,53 @@ def open_app(name: str) -> list[Action]:
 
 _AGAIN = {"again", "do it again", "once more", "repeat", "repeat that"}
 _MORE = {"more": 1.0, "a little more": 0.4, "a bit more": 0.4, "a lot more": 2.5, "keep going": 1.0}
+
+
+SITES = {
+    "youtube": "https://www.youtube.com", "google": "https://www.google.com",
+    "gmail": "https://mail.google.com", "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com", "twitter": "https://x.com", "x": "https://x.com",
+    "whatsapp web": "https://web.whatsapp.com", "whatsapp": "https://web.whatsapp.com",
+    "linkedin": "https://www.linkedin.com", "github": "https://github.com",
+    "reddit": "https://www.reddit.com", "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.com", "chatgpt": "https://chatgpt.com",
+    "wikipedia": "https://www.wikipedia.org",
+}
+SEARCH = {
+    "youtube": "https://www.youtube.com/results?search_query={}",
+    "google": "https://www.google.com/search?q={}",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
+    "amazon": "https://www.amazon.com/s?k={}",
+    "github": "https://github.com/search?q={}",
+}
+_WEB = set(SITES)
+_DOMAIN = re.compile(r"^(?:https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/\S*)?$")
+_SITE_SEARCH = [
+    re.compile(r"^(?:open\s+|go to\s+)?(youtube|google|wikipedia|amazon|github)(?:\s+and)?\s+search(?:\s+for)?\s+(.+)$"),
+    re.compile(r"^search(?:\s+for)?\s+(.+?)\s+on\s+(youtube|google|wikipedia|amazon|github)$"),
+    re.compile(r"^(?:play)\s+(.+?)\s+on\s+(youtube)$"),
+]
+
+
+def open_url(url: str) -> list[Action]:
+    """Open an address in the default browser: Run box on Windows, Spotlight on macOS."""
+    if sys.platform.startswith("win"):
+        steps = [Action("key", ("win+r",)), Action("wait", (0.5,)), Action("type", (url,))]
+    elif sys.platform == "darwin":
+        steps = [Action("key", ("command+space",)), Action("wait", (0.5,)),
+                 Action("type", (url,)), Action("wait", (0.5,))]
+    else:
+        steps = [Action("key", ("alt+f2",)), Action("wait", (0.5,)),
+                 Action("type", (f"xdg-open {url}",))]
+    return steps + [Action("key", ("enter",)), Action("done")]
+_JOINERS = re.compile(r"\b(and|then|search|find|go|to|play|in|on|with|for)\b")
+
+
+def _is_app_name(name: str) -> bool:
+    """'notepad' or 'visual studio code' yes; 'youtube and search lofi' or 'youtube.com' no."""
+    name = name.strip().lower()
+    return (0 < len(name.split()) <= 3 and "." not in name and name not in _WEB
+            and not _JOINERS.search(name))
 
 
 def match(request: str, last: list[Action] | None = None) -> list[Action] | None:
@@ -103,8 +152,23 @@ def match(request: str, last: list[Action] | None = None) -> list[Action] | None
         body = m.group(1).strip().strip("\"'")
         return [Action("type", (body,)), Action("done")] if body else None
 
+    from urllib.parse import quote_plus
+
+    for pattern in _SITE_SEARCH:
+        m = pattern.match(text)
+        if m:
+            a, b = m.group(1), m.group(2)
+            site, query = (a, b) if a in SEARCH else (b, a)
+            return open_url(SEARCH[site].format(quote_plus(query.strip())))
+    target = re.sub(r"^(open|go to|launch)\s+", "", text)
+    if target != text or text in SITES:
+        if target in SITES:
+            return open_url(SITES[target])
+        if _DOMAIN.match(target):
+            return open_url(target if target.startswith("http") else "https://" + target)
+
     m = _OPEN.match(text)
-    if m:
+    if m and _is_app_name(m.group(1)):
         return open_app(raw.split(None, 1)[1].strip())
 
     return None
