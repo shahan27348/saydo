@@ -40,7 +40,9 @@ SHORTCUTS = {
 }
 
 _FILLER = re.compile(
-    r"^((okay|ok|hey|hi|so|um|uh|please|kindly|saydo)[,.!\s]+|(can|could|would|will) you\s+)+"
+    r"^((okay|ok|so|um|uh|please|kindly|saydo|sadhu|sado|say do)[,.!\s]+"
+    r"|(hey|hi|hello|yo)\s+\w+[,.!]\s*|(hey|hi|hello|yo)[,.!\s]+"
+    r"|(can|could|would|will) you\s+)+"
     r"|[,\s]*\b(please|for me|now)\b[.!?]*$|[.!?]+$", re.I)
 _SCROLL = re.compile(r"^scroll\s+(up|down|left|right)(?:\s+(a lot|a little|more|\d+))?$")
 _PRESS = re.compile(r"^(?:press|hit)\s+(.+)$")
@@ -153,6 +155,15 @@ def match(request: str, last: list[Action] | None = None) -> list[Action] | None
         return [Action("type", (body,)), Action("done")] if body else None
 
     from urllib.parse import quote_plus
+
+    # Anywhere in the sentence: "... open youtube and search lofi", "... open youtube".
+    sites = "|".join(sorted(map(re.escape, SITES), key=len, reverse=True))
+    m = re.search(rf"\b(?:open|go to)\s+({sites})\s*(?:and\s+)?search(?:\s+for)?\s+(.+)$", text)
+    if m and m.group(1) in SEARCH:
+        return open_url(SEARCH[m.group(1)].format(quote_plus(m.group(2).strip())))
+    m = re.search(rf"\b(?:open|go to)\s+({sites})$", text)
+    if m:
+        return open_url(SITES[m.group(1)])
 
     for pattern in _SITE_SEARCH:
         m = pattern.match(text)

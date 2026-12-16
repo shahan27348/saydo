@@ -319,3 +319,14 @@ def test_websites_open_without_a_model():
         "youtube.com/results?search_query=lofi+music")
     assert typed(quick.match("search cricket score on google")).endswith("search?q=cricket+score")
     assert typed(quick.match("play coke studio on youtube")).endswith("search_query=coke+studio")
+
+
+def test_spoken_requests_with_names_and_extra_words():
+    def typed(s):
+        acts = quick.match(s)
+        return acts and next(a.args[0] for a in acts if a.verb == "type")
+
+    assert typed("Hey Sadhu, open YouTube.").endswith("youtube.com")
+    assert typed("Hey Saydo open YouTube").endswith("youtube.com")
+    assert typed("Okay, if you listen me then open YouTube and search Lofi Music.").endswith(
+        "search_query=lofi+music")
