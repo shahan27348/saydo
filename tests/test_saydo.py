@@ -330,3 +330,99 @@ def test_spoken_requests_with_names_and_extra_words():
     assert typed("Hey Saydo open YouTube").endswith("youtube.com")
     assert typed("Okay, if you listen me then open YouTube and search Lofi Music.").endswith(
         "search_query=lofi+music")
+
+
+def test_arrow_and_circle_parse_and_draw(monkeypatch):
+    from saydo.hands import GuideHands
+
+    drawn = []
+
+    class Pen:
+        def show(self, *a): pass
+        def hide(self): pass
+        def draw(self, kind, points, label=""): drawn.append((kind, points, label))
+
+    out = []
+    hands = GuideHands(out.append, Pen())
+    monkeypatch.setattr("saydo.hands.time.sleep", lambda s: None)
+    hands.run(parse_line('arrow 10 10 100 50 "Save"'), blank())
+    hands.run(parse_line('circle 100 50 30'), blank())
+    assert drawn == [("arrow", (10, 10, 100, 50), "Save"), ("circle", (100, 50, 30), "")]
+
+
+def test_moving_the_mouse_takes_over(monkeypatch):
+    from saydo.hands import LiveHands, Stopped
+
+    class FakeGui:
+        FailSafeException = RuntimeError
+        pos = (5, 5)
+        def position(self): return self.pos
+        def click(self, x, y): self.pos = (x, y)
+        def write(self, *a, **k): pass
+
+    hands = LiveHands.__new__(LiveHands)
+    hands.gui, hands.stop, hands.out = FakeGui(), None, lambda s: None
+    from saydo.hands import _NoCompanion
+    hands.companion, hands.watch_user, hands.return_mouse = _NoCompanion(), True, True
+    hands._mine = hands._origin = None
+    monkeypatch.setattr("saydo.hands.time.sleep", lambda s: None)
+    hands.run(parse_line("click 100 100"), blank())
+    hands.run(parse_line('type "hi"'), blank())
+    hands.gui.pos = (400, 400)  # the user grabs the mouse
+    with pytest.raises(Stopped):
+        hands.run(parse_line('type "more"'), blank())
+
+
+def test_decider_reads_yes_and_no():
+    from saydo.brains import Decider
+
+    class Says(DemoBrain):
+        def __init__(self, text): self.text = text
+        def stream(self, turn):
+            assert turn.system and not turn.with_image
+            yield self.text
+
+    assert Decider(Says("Yes, it is a request"))
+    assert Decider(Says("Yes, it is a request")).for_me("open notepad")[0]
+    assert not Decider(Says("no - just talking")).for_me("kal milte hain")[0]
+    assert Decider(Says("<think>hmm</think>\nYES"))
+    assert Decider(Says("thinking...\nyes.")).for_me("x")[0]
+
+
+def test_rate_limit_wait_is_read_from_the_error():
+    from saydo.brains import retry_after
+
+    assert retry_after(429, "Please try again in 16.43s.", {}) == 16.43
+    assert retry_after(429, "try again in 500ms", {}) == 0.5
+    assert retry_after(429, "", {"retry-after": "3"}) == 3
+    assert retry_after(429, "try again in 1m2.5s", {}) is None  # too long: give up and say so
+    assert retry_after(400, "bad", {}) is None
+
+
+def test_segmenter_cuts_speech_out_of_silence():
+    import array
+
+    from saydo.voice import Segmenter, looks_like_noise
+
+    seg = Segmenter(block_s=0.03, hang=0.3, min_speech=0.09)
+    quiet = array.array("h", [20, -20] * 240).tobytes()
+    loud = array.array("h", [6000, -6000] * 240).tobytes()
+    got = [seg.feed(b) for b in [quiet] * 20 + [loud] * 20 + [quiet] * 15]
+    pieces = [g for g in got if g]
+    assert len(pieces) == 1 and len(pieces[0]) >= len(loud) * 20
+    assert looks_like_noise("Thank you.") and not looks_like_noise("open notepad")
+
+
+def test_notes_pick_the_app_in_front():
+    from saydo.notes import notes_for
+
+    text = "# comment\n[*]\nBe brief.\n\n[gmail]\nDrafts only.\n[excel]\nDates d/m/y.\n"
+    assert notes_for("Inbox - Gmail - Google Chrome", text) == "Be brief.\nDrafts only."
+    assert notes_for("Untitled - Notepad", text) == "Be brief."
+
+
+def test_update_compares_versions():
+    from saydo.update import newer_than
+
+    assert newer_than("v0.2.0", "0.1.0") and newer_than("0.1.10", "0.1.9")
+    assert not newer_than("v0.1.0", "0.1.0") and not newer_than("0.0.9", "0.1.0")

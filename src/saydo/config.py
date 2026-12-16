@@ -33,6 +33,12 @@ class Settings:
     monitor: int = 1
     companion: bool = True
     mic: str = ""                  # input device name, "" = system default
+    fast_model: str = ""           # small model for yes/no checks; "" = the main model
+    grid: bool = True              # numbered grid on screenshots, for exact clicks
+    takeover: bool = True          # moving the mouse yourself stops Drive mode
+    give_back: bool = False        # put the mouse back where it was after a run
+    live: bool = False             # hands-free listening (Live mode)
+    check_updates: bool = True
 
     @classmethod
     def load(cls, path: Path = SETTINGS) -> "Settings":

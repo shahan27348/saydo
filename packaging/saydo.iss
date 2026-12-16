@@ -1,6 +1,6 @@
-; Windows installer for Saydo (Inno Setup 6). Built in CI: iscc /DVersion=0.1.0 packaging\saydo.iss
+; Windows installer for Saydo (Inno Setup 6). Built in CI: iscc /DVersion=0.2.0 packaging\saydo.iss
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "0.2.0"
 #endif
 
 [Setup]

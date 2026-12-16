@@ -218,3 +218,142 @@ def transcribe(wav: bytes, backend: str = "groq", language: str | None = None,
     if r.status_code >= 400:
         raise RuntimeError(f"speech-to-text answered {r.status_code}: {r.text[:300]}")
     return r.json().get("text", "").strip()
+
+
+# ---- Live mode: hands-free listening ---------------------------------------------
+
+HALLUCINATIONS = {"", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
+                  "you", ".", "bye", "bye.", "okay.", "subtitles by the amara.org community"}
+
+
+def looks_like_noise(text: str) -> bool:
+    """Whisper invents these on breath, keyboard noise or silence."""
+    return text.strip().lower().strip(" .!?") in {h.strip(" .!?") for h in HALLUCINATIONS}
+
+
+class Segmenter:
+    """Cuts a stream of 16-bit mono audio into utterances by loudness.
+
+    Feed it blocks of samples; it returns a finished utterance (PCM bytes) when
+    someone has spoken and then been quiet for `hang` seconds. The threshold
+    follows the room: it sits a few times above the background noise.
+    """
+
+    def __init__(self, rate: int = RATE, block_s: float = 0.03, hang: float = 0.8,
+                 min_speech: float = 0.25, max_len: float = 15.0, floor: float = 300.0):
+        self.rate, self.block_s, self.hang = rate, block_s, hang
+        self.min_blocks = max(1, round(min_speech / block_s))
+        self.max_blocks = round(max_len / block_s)
+        self.hang_blocks = round(hang / block_s)
+        self.noise = floor / 3
+        self.floor = floor
+        self.pre: list[bytes] = []        # a little audio from just before speech starts
+        self.speech: list[bytes] = []
+        self.loud = 0
+        self.quiet = 0
+        self.active = False
+
+    @staticmethod
+    def level(block: bytes) -> float:
+        import array
+        import math
+
+        samples = array.array("h", block)
+        if not samples:
+            return 0.0
+        return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+    @property
+    def threshold(self) -> float:
+        return max(self.floor, self.noise * 3)
+
+    def feed(self, block: bytes) -> bytes | None:
+        level = self.level(block)
+        if not self.active:
+            self.pre = (self.pre + [block])[-10:]
+            if level > self.threshold:
+                self.loud += 1
+                if self.loud >= self.min_blocks:
+                    self.active, self.speech, self.quiet = True, list(self.pre), 0
+            else:
+                self.loud = 0
+                self.noise = 0.95 * self.noise + 0.05 * level  # learn the room
+            return None
+        self.speech.append(block)
+        self.quiet = self.quiet + 1 if level <= self.threshold else 0
+        if self.quiet >= self.hang_blocks or len(self.speech) >= self.max_blocks:
+            pcm = b"".join(self.speech)
+            self.active, self.speech, self.loud, self.pre = False, [], 0, []
+            return pcm
+        return None
+
+
+class Listener:
+    """Always-on microphone for Live mode. Calls `on_utterance(wav)` from a worker
+    thread for each thing said. Set `paused` while Saydo talks or acts, so it does
+    not hear itself."""
+
+    def __init__(self, on_utterance, device: str | None = None, rate: int = RATE):
+        self.on_utterance = on_utterance
+        self.recorder = Recorder(rate, device)
+        self.segmenter = Segmenter(rate)
+        self.paused = False
+        self._queue: "list[bytes]" = []
+        self._wake = threading.Event()
+        self._running = False
+
+    def start(self) -> None:
+        if self._running:
+            return
+        sd = _sounddevice()
+        device = self.recorder._device_index(sd)
+        info = sd.query_devices(device if device is not None else sd.default.device[0])
+        block = int(RATE * self.segmenter.block_s)
+        native = RATE
+
+        def callback(indata, frames, time_info, status):
+            if self.paused:
+                self.segmenter.active = False
+                return
+            data = bytes(indata)
+            if native != RATE:
+                data = resample(data, native, RATE)
+            pcm = self.segmenter.feed(data)
+            if pcm and len(pcm) > RATE * 2 * 0.4:
+                self._queue.append(pcm)
+                self._wake.set()
+
+        last_error = None
+        for rate in (RATE, int(info["default_samplerate"])):
+            try:
+                native = rate
+                self._stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
+                                                 blocksize=int(block * rate / RATE),
+                                                 callback=callback, device=device)
+                self._stream.start()
+                break
+            except Exception as exc:  # noqa: BLE001 - try the mic's own rate
+                last_error = exc
+        else:
+            raise RuntimeError(f"Could not open the microphone {info['name']!r}: {last_error}")
+        self._running = True
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self) -> None:
+        while self._running:
+            self._wake.wait(0.5)
+            self._wake.clear()
+            while self._queue:
+                pcm = self._queue.pop(0)
+                try:
+                    self.on_utterance(to_wav(pcm))
+                except Exception:  # noqa: BLE001 - one bad utterance must not stop listening
+                    pass
+
+    def stop(self) -> None:
+        self._running = False
+        stream = getattr(self, "_stream", None)
+        if stream is not None:
+            stream.stop()
+            stream.close()
+            self._stream = None

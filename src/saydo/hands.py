@@ -10,7 +10,8 @@ desktop app) with `show(x, y, label)` and `hide()`. Before a real click the
 companion lands on the spot first, so you can see where Saydo is going.
 
 Brakes: pyautogui's fail-safe stays on (push the mouse into a screen corner),
-and `StopSwitch` stops on Esc pressed twice within a second.
+`StopSwitch` stops on Esc pressed twice within a second, and in Drive mode
+Saydo steps back the moment you move the mouse yourself.
 """
 
 from __future__ import annotations
@@ -25,6 +26,10 @@ from saydo.screen import Shot
 POINTER_VERBS = ("click", "double", "right", "move")
 
 
+DRAW_VERBS = ("arrow", "circle")
+TAKEOVER_PX = 25  # the pointer moved this far without us: the user has taken over
+
+
 class Stopped(Exception):
     """The user pulled the brake."""
 
@@ -32,6 +37,7 @@ class Stopped(Exception):
 class Companion(Protocol):
     def show(self, x: int, y: int, label: str = "") -> None: ...
     def hide(self) -> None: ...
+    def draw(self, kind: str, points: tuple, label: str = "") -> None: ...
 
 
 class _NoCompanion:
@@ -40,6 +46,22 @@ class _NoCompanion:
 
     def hide(self):
         pass
+
+    def draw(self, kind, points, label=""):
+        pass
+
+
+def draw_on(companion, action: Action, shot: Shot) -> str:
+    """Draw an arrow or ring in real screen pixels; returns a line for the log."""
+    *nums, label = action.args
+    if action.verb == "arrow":
+        points = (*shot.to_screen(*nums[:2]), *shot.to_screen(*nums[2:4]))
+    else:
+        points = (*shot.to_screen(*nums[:2]), round(nums[2] * shot.scale))
+    draw = getattr(companion, "draw", None)
+    if draw:
+        draw(action.verb, points, label)
+    return f"{action.verb} {label or ''}  -> screen {points}".replace("  ", " ")
 
 
 def describe(action: Action, shot: Shot) -> str:
@@ -61,6 +83,9 @@ class DryHands:
         self.done: list[str] = []
 
     def run(self, action: Action, shot: Shot) -> None:
+        if action.verb in DRAW_VERBS:
+            self.out(f"  [dry run] draw {draw_on(self.companion, action, shot)}")
+            return
         line = describe(action, shot)
         if action.verb in POINTER_VERBS or action.verb in ("point", "drag"):
             label = action.args[2] if action.verb == "point" else f"would {action.verb}"
@@ -82,6 +107,10 @@ class GuideHands(DryHands):
             self.done.append(describe(action, shot))
             self.out(f"  look here: {label or 'this spot'}  ({sx}, {sy})")
             time.sleep(1.2 if label else 0.6)
+        elif action.verb in DRAW_VERBS:
+            self.out(f"  look here: {draw_on(self.companion, action, shot)}")
+            self.done.append(str(action))
+            time.sleep(1.4)
         elif action.verb == "wait":
             time.sleep(action.args[0])
         else:
@@ -93,7 +122,8 @@ class LiveHands:
     mode = "drive"
 
     def __init__(self, stop: "StopSwitch | None" = None, companion: Companion | None = None,
-                 out: Callable[[str], None] = print):
+                 out: Callable[[str], None] = print, watch_user: bool = True,
+                 return_mouse: bool = False):
         try:
             import pyautogui
         except ImportError as exc:  # pragma: no cover - depends on the machine
@@ -104,10 +134,33 @@ class LiveHands:
         self.stop = stop
         self.companion = companion or _NoCompanion()
         self.out = out
+        self.watch_user = watch_user
+        self.return_mouse = return_mouse
+        self._mine = None    # where we last left the pointer
+        self._origin = None  # where the user had it before we started
 
     def _check(self) -> None:
         if self.stop and self.stop.tripped:
             raise Stopped()
+        here = tuple(self.gui.position())
+        if self._origin is None:
+            self._origin = here
+        if self._mine is None:
+            self._mine = here
+        elif self.watch_user and max(abs(here[0] - self._mine[0]),
+                                     abs(here[1] - self._mine[1])) > TAKEOVER_PX:
+            raise Stopped("you moved the mouse, so Saydo stepped back")
+
+    def _moved(self) -> None:
+        self._mine = tuple(self.gui.position())
+
+    def finish(self) -> None:
+        """End of a run: give the pointer back if asked, forget where it was."""
+        if self.return_mouse and self._origin and self._mine is not None:
+            here = tuple(self.gui.position())
+            if here == self._mine:  # only if the user has not grabbed it meanwhile
+                self.gui.moveTo(*self._origin)
+        self._mine = self._origin = None
 
     def run(self, action: Action, shot: Shot) -> None:
         self._check()
@@ -128,6 +181,10 @@ class LiveHands:
                     g.rightClick(x, y)
                 else:
                     g.moveTo(x, y, duration=0.15)
+                self._moved()
+            elif verb in DRAW_VERBS:
+                draw_on(self.companion, action, shot)
+                time.sleep(0.8)
             elif verb == "point":
                 x, y = shot.to_screen(*a[:2])
                 self.companion.show(x, y, a[2])
@@ -138,6 +195,7 @@ class LiveHands:
                 self.companion.show(x1, y1, "drag")
                 g.moveTo(x1, y1)
                 g.dragTo(x2, y2, duration=0.4, button="left")
+                self._moved()
             elif verb == "type":
                 g.write(a[0], interval=0.01)
             elif verb == "key":
@@ -151,6 +209,7 @@ class LiveHands:
                     g.scroll(clicks if direction == "up" else -clicks)
                 else:
                     g.hscroll(clicks if direction == "right" else -clicks)
+                self._check()
             elif verb == "wait":
                 end = time.monotonic() + a[0]
                 while time.monotonic() < end:

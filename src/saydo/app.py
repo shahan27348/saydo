@@ -132,6 +132,78 @@ class CompanionWindow:
         self.win.withdraw()
 
 
+class DrawLayer:
+    """A see-through, click-through sheet over the whole screen for Guide drawings:
+    arrows and rings. Hidden from screenshots, cleared after a few seconds."""
+
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.k = max(1.0, root.winfo_fpixels("1i") / 96)
+        self.ok = WINDOWS or MAC
+        self._clear_job = None
+        if not self.ok:
+            return
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        bg = KEY_COLOR
+        if WINDOWS:
+            self.win.attributes("-transparentcolor", KEY_COLOR)
+        else:
+            try:
+                self.win.attributes("-transparent", True)
+                bg = "systemTransparent"
+            except tk.TclError:
+                self.ok = False
+        self.canvas = tk.Canvas(self.win, bg=bg, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.win.withdraw()
+        click_through(self.win)
+        hide_from_capture(self.win)
+
+    def draw(self, kind: str, points: tuple, label: str = "") -> bool:
+        if not self.ok:
+            return False
+        import ctypes
+
+        # Cover the whole virtual desktop (all monitors).
+        if WINDOWS:
+            gm = ctypes.windll.user32.GetSystemMetrics
+            left, top, width, height = gm(76), gm(77), gm(78), gm(79)
+        else:
+            left, top = 0, 0
+            width, height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        self.win.geometry(f"{width}x{height}+{left}+{top}")
+        c, w = self.canvas, max(4, round(4 * self.k))
+        font = ("Consolas" if WINDOWS else "Menlo", 12, "bold")
+        if kind == "arrow":
+            x1, y1, x2, y2 = (v - o for v, o in zip(points, (left, top, left, top)))
+            c.create_line(x1, y1, x2, y2, fill=LIME, width=w, arrow="last",
+                          arrowshape=(6 * w, 7 * w, 3 * w), capstyle="round")
+            tx, ty = x1, y1
+        else:
+            x, y, r = points[0] - left, points[1] - top, points[2]
+            c.create_oval(x - r, y - r, x + r, y + r, outline=LIME, width=w)
+            tx, ty = x + r + 8, y - r
+        if label:
+            text = c.create_text(tx + 10, ty - 10, text=label[:60], anchor="sw", fill=INK, font=font)
+            x0, y0, x1b, y1b = c.bbox(text)
+            box = c.create_rectangle(x0 - 6, y0 - 3, x1b + 6, y1b + 3, fill=BG, outline=LIME)
+            c.tag_raise(text, box)
+        self.win.deiconify()
+        self.win.lift()
+        if self._clear_job:
+            self.root.after_cancel(self._clear_job)
+        self._clear_job = self.root.after(7000, self.clear)
+        return True
+
+    def clear(self) -> None:
+        self._clear_job = None
+        if self.ok:
+            self.canvas.delete("all")
+            self.win.withdraw()
+
+
 class UiCompanion:
     """Thread-safe front for CompanionWindow: the agent runs on a worker thread."""
 
@@ -144,6 +216,14 @@ class UiCompanion:
 
     def hide(self):
         self.app.call_ui(self.app.companion.hide)
+
+    def draw(self, kind, points, label=""):
+        if not self.app.settings.companion:
+            return
+        if not self.app.call_ui(lambda: self.app.draw_layer.draw(kind, points, label)):
+            # No see-through sheet on this system: mark the target instead.
+            x, y = points[2:4] if kind == "arrow" else points[:2]
+            self.show(x, y, label)
 
 
 def parse_hotkey(text: str):
@@ -173,6 +253,9 @@ class SaydoApp:
         self.root.resizable(False, False)
         self.ui_queue: queue.Queue = queue.Queue()
         self.companion = CompanionWindow(self.root)
+        self.draw_layer = DrawLayer(self.root)
+        self.listener = None
+        self.update_url = None
         self.ui_companion = UiCompanion(self)
         self.busy = False
         self.drive_ok = False
@@ -193,6 +276,10 @@ class SaydoApp:
         self._start_keys()
         self.root.after(40, self._pump)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        if self.settings.live:
+            self.root.after(500, lambda: self.toggle_live(force=True))
+        if self.settings.check_updates:
+            threading.Thread(target=self._check_update, daemon=True).start()
         if self.first_run:
             self.log("Welcome. Start in Dry run: Saydo shows what it would do and touches nothing.")
             self.log("What leaves your computer: a screenshot and your request go to the model you pick. "
@@ -265,6 +352,10 @@ class SaydoApp:
         self.talk.pack(fill="x", pady=8, **pad)
         self.talk.bind("<ButtonPress-1>", lambda e: self.talk_down())
         self.talk.bind("<ButtonRelease-1>", lambda e: self.talk_up())
+        self.live_btn = tk.Label(self.root, font=mono, pady=6, cursor="hand2",
+                                 highlightthickness=1)
+        self.live_btn.pack(fill="x", pady=(0, 8), **pad)
+        self.live_btn.bind("<Button-1>", lambda e: self.toggle_live())
 
         self.logbox = tk.Text(self.root, height=11, width=52, bg="#080807", fg="#cfcbbf",
                               font=mono, relief="flat", wrap="word", state="disabled",
@@ -279,7 +370,10 @@ class SaydoApp:
                   relief="flat", font=mono, activebackground=PANEL).pack(side="right")
         self.model_label = tk.Label(bottom, text=self.settings.model, fg=MUTED, bg=BG, font=mono)
         self.model_label.pack(side="right", padx=8)
+        self.update_label = tk.Label(self.root, text="", fg=BG, bg=LIME, font=mono, cursor="hand2")
+        self.update_label.bind("<Button-1>", lambda e: self.open_update())
         self.set_mode(self.settings.mode, ask=False)
+        self._paint_live()
 
     def _place(self):
         self.root.update_idletasks()
@@ -368,6 +462,88 @@ class SaydoApp:
         self.log(f'you: "{text}"')
         self.call_ui(lambda: self.start_run(text), wait=False)
 
+    # ---- Live mode (hands-free) ----------------------------------------------
+    def _paint_live(self):
+        on = bool(self.listener)
+        self.live_btn.configure(
+            text="◉  Live: listening (say “Saydo, …”)  ·  click to stop" if on
+            else "○  Live mode: off  ·  click to talk hands-free",
+            bg=LIME if on else BG, fg=BG if on else MUTED,
+            highlightbackground=LIME if on else LINE)
+
+    def toggle_live(self, force: bool = False):
+        from saydo.voice import Listener
+
+        if self.listener and not force:
+            self.listener.stop()
+            self.listener = None
+            self.settings.live = False
+            self.settings.save()
+            self.log("Live mode off")
+        elif not self.listener:
+            listener = Listener(self._live_heard, device=self.settings.mic or None)
+            try:
+                listener.start()
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"mic: {exc}")
+                return
+            self.listener = listener
+            self.settings.live = True
+            self.settings.save()
+            self.log('Live mode on: just talk. Start with "Saydo, …" when others are around.')
+        self._paint_live()
+
+    def _live_heard(self, wav: bytes):
+        """Runs on the listener's thread for each thing said."""
+        from saydo.brains import Decider, make_brain
+        from saydo.cli import addressed_to_saydo
+        from saydo.voice import is_silent, looks_like_noise, transcribe
+
+        if self.busy or self.talking or self.speaker.busy or is_silent(wav):
+            return
+        self.set_status("hearing", LIME)
+        try:
+            text = transcribe(wav, self.settings.stt, self.settings.language or None)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"voice: {exc}")
+            self.set_status("ready")
+            return
+        if looks_like_noise(text):
+            self.set_status("ready")
+            return
+        try:
+            checker = Decider(make_brain(self.settings.fast_model or self.settings.model))
+        except Exception:  # noqa: BLE001
+            checker = None
+        if checker and checker.brain.name == "demo":
+            checker = None
+        if not addressed_to_saydo(text, checker):
+            self.log(f'(not for me) "{text}"')
+            self.set_status("ready")
+            return
+        self.log(f'you: "{text}"')
+        self.call_ui(lambda: self.start_run(text), wait=False)
+
+    # ---- updates ---------------------------------------------------------------
+    def _check_update(self):
+        from saydo.update import latest
+
+        found = latest()
+        if found:
+            version, url = found
+            self.update_url = url
+
+            def show():
+                self.update_label.configure(text=f"  New version {version} is out · click to get it  ")
+                self.update_label.pack(fill="x", padx=12, pady=(0, 10))
+            self.call_ui(show, wait=False)
+
+    def open_update(self):
+        import webbrowser
+
+        if self.update_url:
+            webbrowser.open(self.update_url)
+
     # ---- running -----------------------------------------------------------
     def submit(self):
         text = self.entry.get().strip()
@@ -401,22 +577,31 @@ class SaydoApp:
         from pathlib import Path
 
         from saydo.agent import Agent, Journal
-        from saydo.brains import make_brain
+        from saydo.brains import Decider, make_brain
+        from saydo.notes import current_notes
         from saydo.config import HOME
         from saydo.hands import DryHands, GuideHands, LiveHands
 
         mode = self.settings.mode
+        if self.listener:
+            self.listener.paused = True  # do not hear Saydo's own actions or voice
+        self.call_ui(self.draw_layer.clear, wait=False)
         try:
             brain = make_brain(self.settings.model)
+            fast = make_brain(self.settings.fast_model) if self.settings.fast_model else brain
             if mode == "drive":
-                hands = LiveHands(self.stop, self.ui_companion, out=self.log)
+                hands = LiveHands(self.stop, self.ui_companion, out=self.log,
+                                  watch_user=self.settings.takeover,
+                                  return_mouse=self.settings.give_back)
             elif mode == "guide":
                 hands = GuideHands(self.log, self.ui_companion)
             else:
                 hands = DryHands(self.log, self.ui_companion)
             agent = Agent(brain, hands, self._look, self._confirm, out=self.log,
                           max_rounds=self.settings.rounds, journal=Journal(Path(HOME) / "runs"),
-                          say=self.speaker.say)
+                          say=self.speaker.say, grid=self.settings.grid,
+                          decider=Decider(fast) if fast.name != "demo" else None,
+                          notes=current_notes)
             agent.last_quick = self.last_quick
             result = agent.run(request)
             self.last_quick = agent.last_quick
@@ -424,7 +609,14 @@ class SaydoApp:
             self.log(f"{word}: {result.steps} action(s)")
         except Exception as exc:  # noqa: BLE001 - show every failure in plain words
             self.log(f"error: {exc}")
+            try:
+                Journal(Path(HOME) / "runs").write(kind="error", request=request, error=str(exc))
+            except OSError:
+                pass
         finally:
+            if self.listener:
+                threading.Timer(1.0, lambda: setattr(self.listener, "paused", False)
+                                if self.listener else None).start()
             self.busy = False
             self.set_status("ready")
             self.root.after(1500, lambda: self.call_ui(self.companion.hide, wait=False))
@@ -522,8 +714,45 @@ class SaydoApp:
             e.grid(row=7 + i, column=1, pady=2)
             entries[key] = e
 
+        r = 14 + len(KEY_NAMES)
+        label("Fast model (yes/no checks)", r)
+        fast = ttk.Combobox(win, values=["(same as Model)", "groq:openai/gpt-oss-20b",
+                                         "groq:qwen/qwen3.8-27b", "gemini:gemini-2.5-flash-lite",
+                                         "openai:gpt-4.1-nano"], width=42)
+        fast.set(self.settings.fast_model or "(same as Model)")
+        fast.grid(row=r, column=1, pady=3)
+        checks = {}
+        for i, (name, text) in enumerate([
+                ("grid", "Grid on screenshots (more exact clicks)"),
+                ("takeover", "Stop when I move the mouse myself"),
+                ("give_back", "Put my mouse back when a task ends"),
+                ("check_updates", "Check for new versions")]):
+            checks[name] = tk.BooleanVar(value=getattr(self.settings, name))
+            tk.Checkbutton(win, text=text, variable=checks[name], bg=BG, fg=INK, selectcolor=PANEL,
+                           activebackground=BG, font=font).grid(row=r + 1 + i, column=1, sticky="w")
+
+        def edit_notes():
+            import os
+            import subprocess
+
+            from saydo.notes import ensure_file
+
+            path = ensure_file()
+            if WINDOWS:
+                os.startfile(path)  # noqa: S606 - the user's own notes file
+            else:
+                subprocess.Popen(["open" if MAC else "xdg-open", path])
+
+        tk.Button(win, text="Edit per-app notes…", command=edit_notes, bg=BG, fg=INK,
+                  relief="flat", font=font, highlightthickness=1).grid(
+                      row=r + 5, column=0, sticky="w", pady=(10, 0))
+
         def save():
             self.settings.model = model.get().strip() or "demo"
+            f = fast.get().strip()
+            self.settings.fast_model = "" if f.startswith("(") else f
+            for name, var in checks.items():
+                setattr(self.settings, name, var.get())
             self.settings.stt = stt.get()
             self.settings.language = lang.get().strip()
             self.settings.talk_hotkey = hotkey.get().strip() or "ctrl+space"
@@ -545,10 +774,12 @@ class SaydoApp:
             win.destroy()
 
         tk.Button(win, text="Save", command=save, bg=LIME, fg=BG, relief="flat", padx=16,
-                  font=font).grid(row=14 + len(KEY_NAMES), column=1, sticky="e", pady=(12, 0))
+                  font=font).grid(row=r + 5, column=1, sticky="e", pady=(12, 0))
 
     def quit(self):
         self.stop.tripped = True
+        if self.listener:
+            self.listener.stop()
         self.root.destroy()
 
     def run(self):

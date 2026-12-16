@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Iterator
 
@@ -44,9 +45,12 @@ DRIVE_VERBS = """  click X Y | double X Y | right X Y | move X Y | drag X1 Y1 X2
   type "text" | key COMBO (e.g. key ctrl+l, key enter) | scroll up|down|left|right N
   point X Y "label" | wait SECONDS | note "short message for the user" | done"""
 
-GUIDE_VERBS = """  point X Y "what to click and why" | note "a short explanation" | done
-GUIDE MODE: you must not act. Teach the user: point at each place they should click,
-one step at a time, with a short label, and explain in notes."""
+GUIDE_VERBS = """  point X Y "what to click and why" | arrow X1 Y1 X2 Y2 "label" (draws an arrow to X2 Y2)
+  circle X Y R "label" (draws a ring) | note "a short explanation" | done
+GUIDE MODE: you must not act. Teach the user: point, circle or draw an arrow at each place
+they should click, one step at a time, with a short label, and explain in notes."""
+GRID_HINT = ("\nThe screenshot has a faint pink grid every 100 pixels with the numbers on the "
+             "edges: use it to read exact coordinates. Aim at the centre of what you click.")
 
 
 @dataclass
@@ -56,11 +60,18 @@ class Turn:
     shot: Shot
     max_lines: int = 6
     mode: str = "drive"
+    notes: str = ""                # the user's own notes for the app in front
+    system: str | None = None      # set both to ask a plain question instead
+    text: str | None = None
+    max_tokens: int = 400
+    with_image: bool = True        # False for text-only questions (and text-only models)
 
 
 def system_prompt(turn: Turn) -> str:
     import platform
 
+    if turn.system is not None:
+        return turn.system
     w, h = turn.shot.size
     system = platform.system()
     hint = f"\nThe computer runs {system}."
@@ -70,17 +81,60 @@ def system_prompt(turn: Turn) -> str:
                  ' type "https://the-address", key enter.')
     elif system == "Darwin":
         hint += " Open apps with: key command+space, type the app name, wait 0.8, key enter."
+    if turn.shot.grid:
+        hint += GRID_HINT
+    if turn.notes:
+        hint += "\nThe user's own notes for this app (follow them):\n" + turn.notes.strip()
     verbs = GUIDE_VERBS if turn.mode == "guide" else DRIVE_VERBS
     return SYSTEM_PROMPT.format(w=w, h=h, max_lines=turn.max_lines, os_hint=hint, verbs=verbs)
 
 
 def user_text(turn: Turn) -> str:
+    if turn.text is not None:
+        return turn.text
     done = "\n".join(turn.history[-30:]) or "(nothing yet)"
     return f"Request: {turn.request}\n\nAlready done:\n{done}\n\nNext actions:"
 
 
+def retry_after(status: int, body: str, headers) -> float | None:
+    """Seconds to wait before trying again after a rate limit, or None to give up."""
+    import re
+
+    if status not in (429, 529, 503):
+        return None
+    try:
+        wait = float(headers.get("retry-after", ""))
+    except ValueError:
+        m = re.search(r"try again in (?:(\d+)m(?!s))?([\d.]+)(ms|s)", body)
+        if m:
+            wait = float(m.group(2)) / (1000 if m.group(3) == "ms" else 1)
+            wait += 60 * int(m.group(1) or 0)
+        else:
+            wait = 5.0
+    return wait if wait <= 45 else None
+
+
+def post_stream(brain: "Brain", client: httpx.Client, url: str, headers: dict, body: dict):
+    """POST and return an open streaming response; waits out short rate limits."""
+    import time
+
+    for attempt in range(3):
+        r = client.send(client.build_request("POST", url, headers=headers, json=body), stream=True)
+        if r.status_code < 400:
+            return r
+        r.read()
+        r.close()
+        wait = retry_after(r.status_code, r.text, r.headers)
+        if wait is None or attempt == 2:
+            raise RuntimeError(f"{brain.name} answered {r.status_code}: {r.text[:300]}")
+        brain.on_wait(f"rate limit, waiting {wait:.0f}s")
+        time.sleep(wait + 0.5)
+    raise AssertionError("unreachable")
+
+
 class Brain:
     name = "brain"
+    on_wait = staticmethod(lambda message: None)  # the agent points this at its log
 
     def stream(self, turn: Turn) -> Iterator[str]:
         """Yield text chunks of the answer. Lines are cut by the caller."""
@@ -146,23 +200,21 @@ class OpenAICompatBrain(Brain):
             "model": self.model,
             "stream": True,
             "temperature": 0.1,
-            "max_tokens": 400,
+            "max_tokens": turn.max_tokens,
             "messages": [
                 {"role": "system", "content": system_prompt(turn)},
                 {"role": "user", "content": [
                     {"type": "text", "text": user_text(turn)},
                     {"type": "image_url",
                      "image_url": {"url": f"data:image/jpeg;base64,{turn.shot.jpeg_b64()}"}},
-                ]},
+                ] if turn.with_image else user_text(turn)},
             ],
         }
 
     def stream(self, turn: Turn) -> Iterator[str]:
         url = f"{self.base_url}/chat/completions"
-        with self.client.stream("POST", url, headers=self.headers(), json=self.payload(turn)) as r:
-            if r.status_code >= 400:
-                r.read()
-                raise RuntimeError(f"{self.name} answered {r.status_code}: {r.text[:300]}")
+        r = post_stream(self, self.client, url, self.headers(), self.payload(turn))
+        with closing(r):
             for line in r.iter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -186,14 +238,14 @@ class AnthropicBrain(Brain):
     def payload(self, turn: Turn) -> dict:
         return {
             "model": self.model,
-            "max_tokens": 400,
+            "max_tokens": turn.max_tokens,
             "stream": True,
             "system": system_prompt(turn),
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                              "data": turn.shot.jpeg_b64()}},
                 {"type": "text", "text": user_text(turn)},
-            ]}],
+            ][0 if turn.with_image else 1:]}],
         }
 
     def stream(self, turn: Turn) -> Iterator[str]:
@@ -202,11 +254,8 @@ class AnthropicBrain(Brain):
             raise RuntimeError("Set ANTHROPIC_API_KEY to use " + self.name)
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01",
                    "content-type": "application/json"}
-        with self.client.stream("POST", "https://api.anthropic.com/v1/messages",
-                                headers=headers, json=self.payload(turn)) as r:
-            if r.status_code >= 400:
-                r.read()
-                raise RuntimeError(f"{self.name} answered {r.status_code}: {r.text[:300]}")
+        r = post_stream(self, self.client, "https://api.anthropic.com/v1/messages", headers, self.payload(turn))
+        with closing(r):
             for line in r.iter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -232,8 +281,8 @@ class GeminiBrain(Brain):
             "contents": [{"role": "user", "parts": [
                 {"inlineData": {"mimeType": "image/jpeg", "data": turn.shot.jpeg_b64()}},
                 {"text": user_text(turn)},
-            ]}],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 400},
+            ][0 if turn.with_image else 1:]}],
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": turn.max_tokens},
         }
 
     def stream(self, turn: Turn) -> Iterator[str]:
@@ -243,10 +292,8 @@ class GeminiBrain(Brain):
         url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                f"{self.model}:streamGenerateContent?alt=sse")
         headers = {"x-goog-api-key": key, "content-type": "application/json"}
-        with self.client.stream("POST", url, headers=headers, json=self.payload(turn)) as r:
-            if r.status_code >= 400:
-                r.read()
-                raise RuntimeError(f"{self.name} answered {r.status_code}: {r.text[:300]}")
+        r = post_stream(self, self.client, url, headers, self.payload(turn))
+        with closing(r):
             for line in r.iter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -284,3 +331,37 @@ def make_brain(spec: str, client: httpx.Client | None = None) -> Brain:
         return GeminiBrain(model, client)
     raise ValueError(f"Unknown vendor {vendor!r}. Try: openai, anthropic, gemini, "
                      "openrouter, groq, ollama, lmstudio, compat, demo")
+
+
+class Decider:
+    """Small yes/no questions for a fast, cheap model, so the big model only plans:
+    "was that meant for me?", "is the task finished on this screen?"."""
+
+    SYSTEM = ("You answer a computer agent's yes/no question. Reply with one word, "
+              "yes or no, then optionally a few words of reason on the same line.")
+
+    def __init__(self, brain: Brain):
+        self.brain = brain
+
+    def ask(self, question: str, shot: Shot | None = None) -> tuple[bool, str]:
+        from saydo.screen import blank
+
+        turn = Turn(request="", history=[], shot=shot or blank(64, 36),
+                    system=self.SYSTEM, text=question, max_tokens=300,
+                    with_image=shot is not None)
+        answer = "".join(self.brain.stream(turn)).strip()
+        # Reasoning models may think aloud first: read the last line that starts yes/no.
+        for line in reversed(answer.lower().splitlines()):
+            word = line.strip(" *`'\".:").split(" ")[0].strip(",.!:")
+            if word in ("yes", "no"):
+                return word == "yes", line.strip()
+        return False, answer[:80]
+
+    def finished(self, request: str, shot: Shot) -> tuple[bool, str]:
+        return self.ask(f'The user asked: "{request}". Look at this screenshot. '
+                        "Is that request completely done now?", shot)
+
+    def for_me(self, heard: str) -> tuple[bool, str]:
+        return self.ask("A desk microphone heard this while the user may be talking to "
+                        f'other people: "{heard}". Is it a request for a computer assistant '
+                        "to do something on the computer?")

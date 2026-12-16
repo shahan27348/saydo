@@ -22,6 +22,16 @@ If you are looking for an **OpenAI Skydive alternative that is open source**, fr
 ## Features
 
 - **Desktop app with push to talk.** A small always-on-top panel. Hold **Ctrl+Space**, say what you want, let go. Type into it if you prefer. One code base for Windows, macOS and Linux.
+- **Live mode: hands-free.** Click *Live mode* (or run `saydo live`) and just talk. Saydo listens all the time, cuts your speech into requests by itself, and acts on the ones meant for it: anything that starts with "Saydo, …", or that a small yes/no model judges to be a request for the computer. It stops listening while it acts or speaks, so it never hears itself.
+- **Exact clicks with a grid.** The screenshot the model sees carries a faint numbered grid every 100 pixels, so the model reads coordinates instead of guessing them.
+- **A fast second model for quick decisions.** Set a *fast model* (for example `groq:openai/gpt-oss-20b`) and Saydo uses it for yes/no questions: "was that meant for me?" and "is the task really finished on this screen?". The big model only plans.
+- **Checks before it says done.** In Drive mode, when the model says it is finished right after acting, Saydo takes a fresh screenshot and checks first.
+- **Steps back when you touch the mouse.** Move the mouse yourself while Saydo drives and it stops at once, so you can take over. Optionally it puts your pointer back where it was when a task ends.
+- **Guide mode draws on your screen.** Arrows and rings with labels appear over any app (see-through and click-through), then fade after a few seconds.
+- **Per-app notes.** Write how you like each app to be used in `~/.saydo/notes.md` (`[gmail] Save as drafts, never send`). The notes for the window in front go to the model.
+- **Websites and searches instantly.** "Open YouTube", "open youtube and search lofi music", "search cricket score on google" open the right page in your default browser with no model at all.
+- **Waits out rate limits.** On a free plan the model may say "too many requests": Saydo waits the few seconds it is told to and carries on.
+- **Update notice and a speed check.** The app tells you when a new version is out, and `saydo bench` times screen capture and your model.
 - **On-screen companion.** A lime ring flies to the exact spot Saydo is about to click, with a short label, so you always see where it is going. On Windows it stays out of Saydo's own screenshots.
 - **Three modes.** **Dry run** shows what it would do and touches nothing. **Drive** moves the mouse and types. **Guide** never acts: it points at each spot and explains, so you learn the steps yourself.
 - **Any model, one string.** `openai:gpt-4.1-mini`, `anthropic:claude-sonnet-4-5`, `gemini:gemini-2.5-flash`, `openrouter:...`, `groq:...`, `ollama:qwen2.5vl`, `lmstudio:...`, or any OpenAI-compatible server. No vendor SDKs: each one is a small HTTP call.
@@ -85,6 +95,15 @@ saydo listen --model gemini:gemini-2.5-flash --stt groq --language ur --live --s
 saydo do "scroll down a lot" --live
 saydo do "again" --live
 
+# Hands-free: keep listening, say "Saydo, open notepad"
+saydo live --model groq:qwen/qwen3.8-27b --fast-model groq:openai/gpt-oss-20b --live
+
+# How fast is capture and your model?
+saydo bench --model groq:qwen/qwen3.8-27b
+
+# Your per-app notes
+saydo notes
+
 # What happened, with timings
 saydo replay
 ```
@@ -122,6 +141,8 @@ The action language is small on purpose, so any model can write it:
 | --- | --- |
 | click / double / right / move | `click 420 310` |
 | point (Guide mode) | `point 420 310 "Click Save"` |
+| arrow (draws an arrow) | `arrow 200 120 420 310 "This one"` |
+| circle (draws a ring) | `circle 420 310 40 "Here"` |
 | drag | `drag 100 200 400 200` |
 | type | `type "hello world"` |
 | key | `key ctrl+shift+t` |
@@ -139,7 +160,9 @@ The action language is small on purpose, so any model can write it:
 | Models | Any: OpenAI, Claude, Gemini, OpenRouter, Groq, Ollama, LM Studio |
 | Runs fully offline | Yes, with a local model |
 | Platforms | Windows, macOS, Linux: one app, one code base |
-| Desktop app | Push to talk, on-screen companion, Dry run / Drive / Guide |
+| Desktop app | Push to talk or hands-free Live mode, on-screen companion, Dry run / Drive / Guide |
+| Click accuracy | Numbered grid on every screenshot, plus a check before "done" |
+| You stay in control | Move the mouse and it stops; Esc twice; screen-corner brake |
 | Works with other agents | Built-in MCP server |
 | Dry run before acting | Yes, the default |
 

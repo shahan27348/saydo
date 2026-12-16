@@ -16,6 +16,12 @@ class Speaker:
         self._q: queue.Queue[str | None] = queue.Queue()
         self._engine = None
         self._thread: threading.Thread | None = None
+        self._speaking = False
+
+    @property
+    def busy(self) -> bool:
+        """True while talking or with words still waiting: Live mode should not listen."""
+        return self._speaking or not self._q.empty()
 
     def say(self, text: str) -> None:
         if not self.enabled or not text.strip():
@@ -50,8 +56,11 @@ class Speaker:
             text = self._q.get()
             if text is None:
                 return
+            self._speaking = True
             try:
                 self._engine.say(text)
                 self._engine.runAndWait()
             except Exception:  # noqa: BLE001
                 pass
+            finally:
+                self._speaking = False

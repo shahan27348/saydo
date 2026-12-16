@@ -3,6 +3,9 @@
     saydo do "open notepad and type hello"            dry run (default)
     saydo do "search lofi on youtube" --model openai:gpt-4.1-mini --live
     saydo listen --model ollama:qwen2.5vl              speak instead of typing
+    saydo live --model groq:qwen/qwen3.8-27b           hands-free: just talk, no key to hold
+    saydo bench                                         how fast capture and the model are
+    saydo notes                                         your per-app notes file
     saydo demo                                          offline, no key
     saydo check                                         what works on this machine
     saydo app                                           the desktop app with push to talk
@@ -65,9 +68,10 @@ def _looker(args):
     return look
 
 
-def run_request(request: str, args) -> int:
+def run_request(request: str, args, confirmed: bool = False) -> int:
     from saydo.agent import Agent, Journal
-    from saydo.brains import make_brain
+    from saydo.brains import Decider, make_brain
+    from saydo.notes import current_notes
     from saydo.hands import DryHands, GuideHands, LiveHands, StopSwitch
     from saydo.speak import Speaker
 
@@ -78,7 +82,7 @@ def run_request(request: str, args) -> int:
         confirm = _deny
         _out("Guide mode: Saydo points and explains. It never clicks or types.")
     elif args.live:
-        if not args.yes:
+        if not (args.yes or confirmed):
             _out("Live mode: Saydo will move your mouse and press keys.")
             _out("Stop: press Esc twice, or slam the mouse into a screen corner.")
             try:
@@ -90,11 +94,13 @@ def run_request(request: str, args) -> int:
         stop = StopSwitch()
         if not stop.start():
             _out("(Esc-twice brake needs pynput; the corner fail-safe is still on)")
-        hands = LiveHands(stop, out=_out)
+        hands = LiveHands(stop, out=_out, watch_user=not args.no_takeover,
+                          return_mouse=args.give_back)
         confirm = _ask
-        for n in (3, 2, 1):
-            _out(f"  starting in {n}...")
-            time.sleep(1)
+        if not confirmed:
+            for n in (3, 2, 1):
+                _out(f"  starting in {n}...")
+                time.sleep(1)
     else:
         hands = DryHands(_out)
         confirm = _deny
@@ -102,8 +108,11 @@ def run_request(request: str, args) -> int:
 
     journal = Journal(None if args.no_log else Path.home() / ".saydo" / "runs")
     speaker = Speaker(args.speak)
+    fast = make_brain(args.fast_model) if args.fast_model else brain
     agent = Agent(brain, hands, _looker(args), confirm, out=_out, max_rounds=args.rounds,
-                  journal=journal, use_quick=not args.no_quick, say=speaker.say)
+                  journal=journal, use_quick=not args.no_quick, say=speaker.say,
+                  grid=not args.no_grid, decider=Decider(fast) if fast.name != "demo" else None,
+                  notes=(lambda: "") if args.blank else current_notes)
     _out(f'Saydo {__version__} - "{request}" with {brain.name}')
     try:
         result = agent.run(request)
@@ -119,6 +128,114 @@ def run_request(request: str, args) -> int:
     if journal.path:
         _out(f"log: {journal.path}")
     return 0 if result.finished else 1
+
+
+def cmd_live(args) -> int:
+    """Hands-free: keep listening; act on what is said to Saydo."""
+    from saydo.brains import Decider, make_brain
+    from saydo.voice import Listener, is_silent, looks_like_noise, transcribe
+
+    checker = Decider(make_brain(args.fast_model or args.model))
+    busy = {"on": False}
+
+    def heard(wav: bytes) -> None:
+        if busy["on"] or is_silent(wav):
+            return
+        try:
+            text = transcribe(wav, args.stt, args.language)
+        except RuntimeError as exc:
+            _out(f"voice: {exc}")
+            return
+        if looks_like_noise(text):
+            return
+        if not addressed_to_saydo(text, checker):
+            _out(f'  (not for me) "{text}"')
+            return
+        _out(f'You said: "{text}"')
+        busy["on"] = listener.paused = True
+        try:
+            run_request(text, args, confirmed=True)
+        finally:
+            busy["on"] = listener.paused = False
+            _out("Listening...")
+
+    if args.live and not args.yes:
+        _out("Hands-free Drive mode: Saydo acts on what you say, without asking each time.")
+        try:
+            if input('Type "yes" to start: ').strip().lower() != "yes":
+                return 1
+        except EOFError:
+            return 1
+    listener = Listener(heard)
+    try:
+        listener.start()
+    except RuntimeError as exc:
+        _out(f"mic: {exc}")
+        return 2
+    _out('Listening... say "Saydo, ..." and what you want. Ctrl+C to quit.')
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        listener.stop()
+    return 0
+
+
+WAKE_WORDS = ("saydo", "say do", "sadhu", "sado", "sedo", "saido", "sai do")
+
+
+def addressed_to_saydo(text: str, checker=None) -> bool:
+    """A wake word always counts; without one, a quick yes/no model decides."""
+    lowered = text.lower()
+    if any(w in lowered for w in WAKE_WORDS):
+        return True
+    from saydo import quick
+
+    if quick.match(text):
+        return True
+    if checker is None:
+        return False
+    try:
+        return checker.for_me(text)[0]
+    except Exception:  # noqa: BLE001 - when unsure, do nothing
+        return False
+
+
+def cmd_bench(args) -> int:
+    """Time each part of one look-and-think round."""
+    from saydo.brains import Turn, make_brain
+    from saydo.screen import capture
+
+    t0 = time.perf_counter()
+    shot = capture(monitor=args.monitor, max_side=args.max_side)
+    t1 = time.perf_counter()
+    shot.grid = True
+    data = shot.jpeg_b64()
+    t2 = time.perf_counter()
+    _out(f"capture   {1000 * (t1 - t0):7.0f} ms  ({shot.size[0]}x{shot.size[1]})")
+    _out(f"encode    {1000 * (t2 - t1):7.0f} ms  ({len(data) * 3 // 4 // 1024} KB jpeg)")
+    if args.model == "demo":
+        _out("model     (pass --model to time a real model)")
+        return 0
+    brain = make_brain(args.model)
+    turn = Turn("Where is the clock? Answer with one point action.", [], shot, mode="guide")
+    first = None
+    text = ""
+    t3 = time.perf_counter()
+    try:
+        for chunk in brain.stream(turn):
+            if first is None:
+                first = time.perf_counter()
+            text += chunk
+    except RuntimeError as exc:
+        _out(f"model     error: {exc}")
+        return 2
+    t4 = time.perf_counter()
+    _out(f"1st word  {1000 * ((first or t4) - t3):7.0f} ms  ({brain.name})")
+    _out(f"answer    {1000 * (t4 - t3):7.0f} ms  {text.strip().splitlines()[0][:60] if text.strip() else ''}")
+    return 0
 
 
 def cmd_check(args) -> int:
@@ -198,6 +315,13 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--max-side", type=int, default=1280, help="screenshot size sent to the model")
         sp.add_argument("--no-quick", action="store_true", help="always ask the model")
         sp.add_argument("--no-log", action="store_true", help="do not write ~/.saydo/runs logs")
+        sp.add_argument("--fast-model", default=os.environ.get("SAYDO_FAST_MODEL", ""),
+                        help="small model for yes/no checks (default: the main model)")
+        sp.add_argument("--no-grid", action="store_true", help="send the screenshot without a grid")
+        sp.add_argument("--no-takeover", action="store_true",
+                        help="keep going even when you move the mouse")
+        sp.add_argument("--give-back", action="store_true",
+                        help="put the mouse back where it was when Saydo finishes")
         sp.add_argument("--blank", action="store_true", help=argparse.SUPPRESS)
 
     sp = sub.add_parser("do", help="do something you describe in words")
@@ -210,6 +334,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--stt", default="groq", choices=["groq", "openai", "local", "offline"])
     sp.add_argument("--language", help="e.g. en, ur, hi, ar, fr")
     common(sp)
+
+    sp = sub.add_parser("live", help="hands-free: keep listening and act on what you say")
+    sp.add_argument("--stt", default="groq", choices=["groq", "openai", "local", "offline"])
+    sp.add_argument("--language", help="e.g. en, ur, hi, ar, fr")
+    common(sp)
+
+    sp = sub.add_parser("bench", help="time screen capture and the model")
+    common(sp)
+
+    sub.add_parser("notes", help="create or show your per-app notes file")
 
     sp = sub.add_parser("demo", help="offline dry run with the scripted demo brain")
     sp.add_argument("request", nargs="*")
@@ -232,6 +366,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
     parser = build_parser()
     args = parser.parse_args(argv)
+    from saydo.config import load_keys
+
+    load_keys()  # keys saved in the app's Settings work here too
     if args.cmd == "do":
         return run_request(" ".join(args.request), args)
     if args.cmd == "demo":
@@ -261,6 +398,17 @@ def main(argv: list[str] | None = None) -> int:
         return run_request(text, args) if text else 1
     if args.cmd == "check":
         return cmd_check(args)
+    if args.cmd == "live":
+        return cmd_live(args)
+    if args.cmd == "bench":
+        return cmd_bench(args)
+    if args.cmd == "notes":
+        from saydo.notes import active_window, current_notes, ensure_file
+
+        _out(f"notes file: {ensure_file()}")
+        _out(f'window in front: "{active_window()}"')
+        _out("notes used for it:\n" + (current_notes() or "(none)"))
+        return 0
     if args.cmd == "app":
         from saydo.app import main as app_main
 

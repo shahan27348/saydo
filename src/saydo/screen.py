@@ -21,6 +21,7 @@ class Shot:
     left: int                   # monitor origin on the virtual desktop
     top: int
     scale: float                # real pixels per image pixel
+    grid: bool = False          # draw a faint numbered grid on what the model sees
 
     @property
     def size(self) -> tuple[int, int]:
@@ -32,9 +33,28 @@ class Shot:
         y = min(max(y, 0), h - 1)
         return round(self.left + x * self.scale), round(self.top + y * self.scale)
 
+    def model_image(self) -> Image.Image:
+        """What the model sees: the screenshot, with a light numbered grid every 100 px
+        when `grid` is on. The numbers let a model read coordinates instead of guessing."""
+        image = self.image.convert("RGB")
+        if not self.grid:
+            return image
+        from PIL import ImageDraw
+
+        image = image.copy()
+        draw = ImageDraw.Draw(image, "RGBA")
+        w, h = image.size
+        for x in range(100, w, 100):
+            draw.line([(x, 0), (x, h)], fill=(255, 0, 200, 70), width=1)
+            draw.text((x + 2, 2), str(x), fill=(255, 0, 200, 230))
+        for y in range(100, h, 100):
+            draw.line([(0, y), (w, y)], fill=(255, 0, 200, 70), width=1)
+            draw.text((2, y + 2), str(y), fill=(255, 0, 200, 230))
+        return image
+
     def jpeg_b64(self, quality: int = 70) -> str:
         buf = io.BytesIO()
-        self.image.convert("RGB").save(buf, "JPEG", quality=quality)
+        self.model_image().save(buf, "JPEG", quality=quality)
         return base64.b64encode(buf.getvalue()).decode("ascii")
 
     def fingerprint(self) -> str:

@@ -7,6 +7,8 @@ A model (or a quick command) answers with plain lines, one action per line:
     right 420 310          right click
     move 420 310           move the pointer only
     point 420 310 "Here"   show the user a spot (the only pointer action in Guide mode)
+    arrow 100 100 420 310 "This one"   draw an arrow from the first point to the second
+    circle 420 310 40 "Here"           draw a ring of radius 40 around a spot
     drag 10 10 200 200     press at the first point, release at the second
     type "hello world"     type text
     key ctrl+t             press a key or a combo
@@ -46,9 +48,9 @@ class Action:
     def __str__(self) -> str:
         if self.verb in ("type", "note"):
             return f'{self.verb} "{self.args[0]}"'
-        if self.verb == "point":
-            x, y, label = self.args
-            return f"point {_fmt(x)} {_fmt(y)}" + (f' "{label}"' if label else "")
+        if self.verb in ("point", "arrow", "circle"):
+            *nums, label = self.args
+            return " ".join([self.verb, *map(_fmt, nums)]) + (f' "{label}"' if label else "")
         return " ".join([self.verb, *map(_fmt, self.args)])
 
 
@@ -109,6 +111,17 @@ def parse_line(line: str) -> Action | None:
             raise ParseError("negative coordinates")
         label = _unquote(m.group(3))[:120]
         return Action("point", (x, y, label))
+    if verb in ("arrow", "circle"):
+        count = 4 if verb == "arrow" else 3
+        m = re.match(r"^((?:-?[\d.]+[\s,]+){%d}-?[\d.]+)\s*(.*)$" % (count - 1), rest)
+        if not m:
+            raise ParseError(f"{verb} needs {count} numbers and an optional label")
+        vals = tuple(_num(n) for n in m.group(1).replace(",", " ").split())
+        if min(vals) < 0:
+            raise ParseError("negative coordinates")
+        if verb == "circle":
+            vals = (vals[0], vals[1], max(8.0, min(vals[2], 400.0)))
+        return Action(verb, (*vals, _unquote(m.group(2))[:120]))
     if verb == "drag":
         nums = rest.replace(",", " ").split()
         if len(nums) != 4:
