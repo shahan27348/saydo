@@ -846,6 +846,26 @@ class SaydoApp:
         tk.Button(win, text="Save", command=save, bg=LIME, fg=BG, relief="flat", padx=16,
                   font=font).grid(row=r + 5, column=1, sticky="e", pady=(12, 0))
 
+    def serve_wakeups(self, lock) -> None:
+        """Opening Saydo again brings this panel to the front instead of a second copy."""
+        def loop():
+            while True:
+                try:
+                    conn, _ = lock.accept()
+                except OSError:
+                    return
+                conn.close()
+
+                def front():
+                    self.root.deiconify()
+                    self.root.lift()
+                    self.root.attributes("-topmost", True)
+                    self.root.focus_force()
+                    self.log("(Saydo is already open: here it is)")
+                self.call_ui(front, wait=False)
+
+        threading.Thread(target=loop, daemon=True).start()
+
     def quit(self):
         self.stop.tripped = True
         if self.listener:
@@ -856,16 +876,31 @@ class SaydoApp:
         self.root.mainloop()
 
 
+def wake_running_copy() -> bool:
+    """Ask the Saydo that is already open to come to the front."""
+    import socket
+
+    try:
+        with socket.create_connection(("127.0.0.1", 47831), timeout=2) as s:
+            s.sendall(b"show")
+        return True
+    except OSError:
+        return False
+
+
 def main() -> int:
     lock = claim_single_instance()
     if lock is None:
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showinfo("Saydo", "Saydo is already open. Look for its panel near the "
-                            "bottom-right corner of your screen.")
-        root.destroy()
+        if not wake_running_copy():
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            messagebox.showinfo("Saydo", "Saydo is already open.", parent=root)
+            root.destroy()
         return 0
-    SaydoApp().run()
+    app = SaydoApp()
+    app.serve_wakeups(lock)
+    app.run()
     lock.close()
     return 0
 
