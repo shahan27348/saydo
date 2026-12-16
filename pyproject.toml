@@ -42,7 +42,7 @@ all = ["saydo[app,mcp]"]
 dev = ["pytest>=8"]
 
 [project.urls]
-Homepage = "https://saydo.shahandeveloper.me/"
+Homepage = "https://saydo-agent.vercel.app/"
 Source = "https://github.com/shahan27348/saydo"
 Issues = "https://github.com/shahan27348/saydo/issues"
 

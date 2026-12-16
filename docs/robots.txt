@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://saydo.shahandeveloper.me/sitemap.xml
+Sitemap: https://saydo-agent.vercel.app/sitemap.xml
